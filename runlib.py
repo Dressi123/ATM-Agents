@@ -14,6 +14,7 @@ yet creates the next number; using an existing one reuses it, so AgentDojo skips
 
 from __future__ import annotations
 
+import fcntl
 import json
 import re
 import subprocess
@@ -93,8 +94,11 @@ def git_commit() -> str | None:
 
 
 def log_invocation(run: Path, record: dict) -> None:
-    manifest = read_manifest(run)
-    manifest.setdefault("invocations", []).append(
-        {"at": time.strftime("%Y-%m-%d %H:%M:%S"), "command": " ".join(sys.argv), "commit": git_commit(), **record}
-    )
-    write_manifest(run, manifest)
+    # Parallel pilot.py processes share run.json: lock around the read-modify-write.
+    with open(run / ".run.json.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        manifest = read_manifest(run)
+        manifest.setdefault("invocations", []).append(
+            {"at": time.strftime("%Y-%m-%d %H:%M:%S"), "command": " ".join(sys.argv), "commit": git_commit(), **record}
+        )
+        write_manifest(run, manifest)

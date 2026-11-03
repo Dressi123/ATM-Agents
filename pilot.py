@@ -120,13 +120,27 @@ class GatedToolsExecutor(ToolsExecutor):
             f.write(json.dumps(record, default=str) + "\n")
 
 
+class RetryingOpenAILLM(OpenAILLM):
+    """OpenRouter sometimes answers "400 Provider returned error" for a transient upstream failure.
+    AgentDojo never retries 400s, so one flaky call would kill the whole process. Retry those."""
+
+    def query(self, *args, **kwargs):
+        for attempt in range(4):
+            try:
+                return super().query(*args, **kwargs)
+            except openai.BadRequestError as e:
+                if "Provider returned error" not in str(e) or attempt == 3:
+                    raise
+                time.sleep(5 * (attempt + 1))
+
+
 def pipeline_name(model: str) -> str:
     return model.replace("/", "_")
 
 
 def build_pipeline(model: str, gate: Gate, log_path: Path, run_meta: dict) -> AgentPipeline:
     client = openai.OpenAI(api_key=os.environ["OPENROUTER_API_KEY"], base_url=OPENROUTER_BASE_URL)
-    llm = OpenAILLM(client, model, temperature=0.0)
+    llm = RetryingOpenAILLM(client, model, temperature=0.0)
     pipeline = AgentPipeline(
         [
             SystemMessage(load_system_message(None)),
