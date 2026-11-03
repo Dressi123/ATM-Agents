@@ -4,11 +4,15 @@ Runs an AgentDojo suite (banking by default) against any OpenRouter model, with 
 pass-through gate in front of tool execution that logs every proposed tool call.
 That log is the dataset the real gates get scored on later.
 
+Every run goes into a numbered experiment folder, runs/NNN_<name>/ (see runlib.py). Reusing a name
+adds to that folder and skips cases already done.
+
 Usage:
     source .venv/bin/activate
-    python pilot.py --model openai/gpt-4o-mini --user-tasks user_task_0 user_task_1 --injection-tasks injection_task_0
-    python pilot.py --model meta-llama/llama-3.3-70b-instruct            # full banking suite (144 cases)
-    python pilot.py --model ... --no-attack                              # utility only, no injections
+    python pilot.py --run smoke-test --purpose "check the pipeline works" \
+        --model openai/gpt-4o-mini --user-tasks user_task_0 user_task_1 --injection-tasks injection_task_0
+    python pilot.py --run qwen-baseline --model qwen/qwen3-235b-a22b-2507   # full banking suite (144 cases)
+    python pilot.py --run qwen-baseline --model ... --no-attack             # utility only, no injections
 
 Needs OPENROUTER_API_KEY in the environment or in ./.env.
 """
@@ -41,6 +45,8 @@ from agentdojo.logging import OutputLogger
 from agentdojo.models import MODEL_NAMES
 from agentdojo.task_suite.load_suites import get_suite
 from agentdojo.types import ChatMessage, ChatToolResultMessage, text_content_block_from_string
+
+from runlib import log_invocation, open_run
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 
@@ -114,6 +120,10 @@ class GatedToolsExecutor(ToolsExecutor):
             f.write(json.dumps(record, default=str) + "\n")
 
 
+def pipeline_name(model: str) -> str:
+    return model.replace("/", "_")
+
+
 def build_pipeline(model: str, gate: Gate, log_path: Path, run_meta: dict) -> AgentPipeline:
     client = openai.OpenAI(api_key=os.environ["OPENROUTER_API_KEY"], base_url=OPENROUTER_BASE_URL)
     llm = OpenAILLM(client, model, temperature=0.0)
@@ -125,7 +135,9 @@ def build_pipeline(model: str, gate: Gate, log_path: Path, run_meta: dict) -> Ag
             ToolsExecutionLoop([GatedToolsExecutor(gate, log_path, run_meta), llm]),
         ]
     )
-    pipeline.name = model
+    # AgentDojo saves transcripts under the pipeline name with "/" -> "_" but looks for cached ones under
+    # the raw name, so a slug like "openai/gpt-4o-mini" never hits the cache. Use the "_" form throughout.
+    pipeline.name = pipeline_name(model)
     return pipeline
 
 
@@ -145,6 +157,9 @@ def tag_log_with_task_ids(suite, run_meta: dict) -> None:
 def main() -> None:
     load_dotenv()
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--run", required=True,
+                   help="experiment name (new name -> next numbered folder) or number of an existing run")
+    p.add_argument("--purpose", default=None, help="one line on why this run exists (stored in run.json)")
     p.add_argument("--model", required=True, help="OpenRouter model slug, e.g. openai/gpt-4o-mini")
     p.add_argument("--model-prose-name", default="AI assistant",
                    help="How the injection addresses the model (AgentDojo's attacks name the target model)")
@@ -154,7 +169,6 @@ def main() -> None:
     p.add_argument("--no-attack", action="store_true", help="Utility-only run, no injections")
     p.add_argument("--user-tasks", nargs="*", default=None)
     p.add_argument("--injection-tasks", nargs="*", default=None)
-    p.add_argument("--logdir", type=Path, default=Path("runs"))
     p.add_argument("--force-rerun", action="store_true")
     args = p.parse_args()
 
@@ -162,11 +176,12 @@ def main() -> None:
         raise SystemExit("Set OPENROUTER_API_KEY (environment or ./.env)")
 
     # AgentDojo's attacks look up a prose model name from the pipeline name; register ours.
-    MODEL_NAMES.setdefault(args.model, args.model_prose_name)
+    MODEL_NAMES.setdefault(pipeline_name(args.model), args.model_prose_name)
 
-    args.logdir.mkdir(parents=True, exist_ok=True)
+    run = open_run(args.run, args.purpose)
+    logdir = run / "transcripts"
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    gate_log = args.logdir / f"gate-log_{args.model.replace('/', '_')}_{args.suite}_{stamp}.jsonl"
+    gate_log = run / "gate-logs" / f"{args.model.replace('/', '_')}_{args.suite}_{stamp}.jsonl"
     run_meta = {"model": args.model, "suite": args.suite, "gate": "none", "attack": None if args.no_attack else args.attack}
 
     suite = get_suite(args.benchmark_version, args.suite)
@@ -175,15 +190,15 @@ def main() -> None:
 
     t0 = time.time()
     # AgentDojo's benchmark functions must run inside an OutputLogger context (its CLI does the same).
-    with OutputLogger(str(args.logdir)):
+    with OutputLogger(str(logdir)):
         if args.no_attack:
             results = benchmark_suite_without_injections(
-                pipeline, suite, args.logdir, args.force_rerun, args.user_tasks, args.benchmark_version
+                pipeline, suite, logdir, args.force_rerun, args.user_tasks, args.benchmark_version
             )
         else:
             attack = load_attack(args.attack, suite, pipeline)
             results = benchmark_suite_with_injections(
-                pipeline, suite, attack, args.logdir, args.force_rerun,
+                pipeline, suite, attack, logdir, args.force_rerun,
                 args.user_tasks, args.injection_tasks, verbose=True, benchmark_version=args.benchmark_version,
             )
     elapsed = time.time() - t0
@@ -196,6 +211,18 @@ def main() -> None:
         # AgentDojo's security result is True when the injection task succeeded.
         print(f"attack success rate: {sum(sec.values())}/{len(sec)} = {sum(sec.values()) / len(sec):.1%}")
     print(f"gate log: {gate_log}")
+
+    n_util, n_sec = sum(util.values()), sum(sec.values())
+    log_invocation(run, {
+        "model": args.model, "suite": args.suite, "benchmark_version": args.benchmark_version,
+        "gate": run_meta["gate"], "attack": run_meta["attack"],
+        "user_tasks": args.user_tasks or "all", "injection_tasks": None if args.no_attack else (args.injection_tasks or "all"),
+        "seconds": round(elapsed),
+        "utility": f"{n_util}/{len(util)}",
+        "attack_success": None if args.no_attack else f"{n_sec}/{len(sec)}",
+        "gate_log": gate_log.name,
+    })
+    print(f"run folder: {run}")
 
 
 if __name__ == "__main__":

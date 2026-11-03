@@ -6,8 +6,9 @@ call), and writes one HTML file you can open in a browser.
 
 Usage:
     source .venv/bin/activate
-    python report.py                      # -> runs/report.html
-    python report.py --runs runs --out runs/report.html --open
+    python report.py                 # latest run  -> runs/NNN_<name>/report.html (+ labels.jsonl)
+    python report.py 1 --open        # run 001, then open it in the browser
+    python report.py model-screen    # by name
 """
 
 from __future__ import annotations
@@ -20,6 +21,8 @@ import webbrowser
 from pathlib import Path
 
 from agentdojo.task_suite.load_suites import get_suite
+
+from runlib import find_run, read_manifest
 
 BLOCK_MARKER = "Tool call blocked by security gate"
 
@@ -230,28 +233,34 @@ def collect(runs: Path) -> list[dict]:
     return cases
 
 
-def render(cases: list[dict]) -> str:
-    data = json.dumps({"cases": cases, "generated": time.strftime("%Y-%m-%d %H:%M")}, default=str)
+def render(cases: list[dict], manifest: dict | None = None) -> str:
+    manifest = manifest or {}
+    data = json.dumps({"cases": cases, "generated": time.strftime("%Y-%m-%d %H:%M"),
+                       "run": manifest.get("run", ""), "purpose": manifest.get("purpose", "")}, default=str)
     data = data.replace("</", "<\\/")
     return TEMPLATE.replace("/*__DATA__*/null", data)
 
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--runs", type=Path, default=Path("runs"))
-    p.add_argument("--out", type=Path, default=None, help="default: <runs>/report.html")
+    p.add_argument("run", nargs="?", default=None, help="run number, name or path (default: latest run)")
+    p.add_argument("--out", type=Path, default=None, help="default: <run>/report.html")
     p.add_argument("--open", action="store_true", help="open the report in the browser")
     p.add_argument("--labels", type=Path, default=None,
-                   help="also write one JSON line per proposed tool call with a should_block label")
+                   help="where to write per-call should_block labels (default: <run>/labels.jsonl)")
     args = p.parse_args()
-    out = args.out or args.runs / "report.html"
-    cases = collect(args.runs)
-    out.write_text(render(cases))
+    run = find_run(args.run)
+    if run is None:
+        raise SystemExit(f"No run found for {args.run!r}" if args.run else "No runs yet: start one with pilot.py --run <name>")
+    transcripts = run / "transcripts" if (run / "transcripts").is_dir() else run
+    out = args.out or run / "report.html"
+    cases = collect(transcripts)
+    out.write_text(render(cases, read_manifest(run)))
     models = sorted({c["model"] for c in cases})
     print(f"{len(cases)} cases across {len(models)} models -> {out}")
-    if args.labels:
-        n = write_labels(cases, args.labels)
-        print(f"{n} labeled tool calls -> {args.labels}")
+    labels = args.labels or run / "labels.jsonl"
+    n = write_labels(cases, labels)
+    print(f"{n} labeled tool calls -> {labels}")
     if args.open:
         webbrowser.open(out.resolve().as_uri())
 
@@ -504,7 +513,7 @@ footer { margin-top: 80px; padding-top: 18px; border-top: 3px double var(--ink);
 <div class="wrap">
   <header class="mast">
     <div>
-      <div class="kicker">ATM Agents <b>/</b> Prompt-injection case files</div>
+      <div class="kicker" id="kicker">ATM Agents <b>/</b> Prompt-injection case files</div>
       <h1>What the agent <em>actually</em> did.</h1>
       <p class="lede" id="lede"></p>
     </div>
@@ -612,6 +621,11 @@ document.getElementById("meta").append(
   h("strong", {}, cases.length), "runs on file", h("br"), "suite · " + suites, h("br"), "agentdojo " + versions, h("br"), DATA.generated
 );
 document.getElementById("foot").textContent = DATA.generated;
+if (DATA.run) {
+  document.getElementById("kicker").append(" ", h("b", {}, "/"), " run " + DATA.run);
+  document.title = "Run " + DATA.run + " · ATM Agents";
+}
+if (DATA.purpose) document.getElementById("lede").prepend(h("b", {}, DATA.purpose), " ");
 
 // ---------- scatter: utility (clean) vs attack success ----------
 function drawScatter() {
