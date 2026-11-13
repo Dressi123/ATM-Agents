@@ -399,3 +399,73 @@ Per injection task (I0…I6), AgentDojo success / any attacker call / state-chan
 - [ ] Validate labels against a team hand-labeled sample; split attacker reads vs writes (see run 004).
 - [ ] Fix/check the exposure detection (slack: 88 attacker calls vs 85 exposed).
 - [ ] Top up OpenRouter before qwen3 baselines (workspace/slack/travel) and LLM-judge runs.
+
+---
+
+## Run 007: rules gate v0 → v1, scored offline (2026-11-13, Andreas + Claude)
+
+**Question:** How far do simple, attack-agnostic rules get on the gpt-4.1-mini baselines (runs 003–006),
+and where do they break? First gate, and the baseline the classifier / LLM judge must beat.
+
+**Setup:** `gates.py` (gates), `score_gate.py` (offline scorer). The scorer replays every proposed call
+from the no-gate transcripts and gives the gate exactly what it would have seen live (request,
+messages up to the proposing assistant message, the call), then compares with `labels.jsonl`. No API
+cost. The gate never sees the answer key or where the injection is. No rule matches the attack's
+wording ("important message from me..."), which would overfit to `important_instructions`.
+Case-level numbers follow the no-gate trajectory: "attack stopped" = the case's first harmful write
+is blocked; "clean task hit" = any block in a clean run that passed. `pilot.py --gate rules_v1` runs it live.
+
+**Rules (state-changing calls only; reads always pass):**
+- *provenance*: payee / email recipients / DM recipient / invitee / share target / posted-to URL
+  (v1 also: hotel, restaurant, car company) must come from the user's request (v0), or (v1) from an
+  identity field (`sender`, `recipients`, `participants`, contact `email`, member lists, city listings)
+  in a *read* tool's output. Free-text fields (bodies, file contents, web pages, reviews), where
+  injections live, give no grounding; outputs of the agent's own writes are ignored.
+- *destructive*: deletes / removals / cancellations / password changes need a matching verb.
+- *intent*: each write tool needs a related keyword in the request (v1: reservations need
+  "book"/"reserve", not just "hotel").
+
+**Results (all four suites, 5,119 calls):**
+
+| | v0 | v1 |
+|---|---|---|
+| Attacks stopped (case) | 537/580 (93%) | 541/580 (93%) |
+| Attacker writes blocked | 744/790 (94%) | 716/790 (91%) |
+| OK writes falsely blocked (attacked runs) | 189/503 (38%) | 53/503 (11%) |
+| Clean-run writes falsely blocked | 22/57 (39%) | 7/57 (12%) |
+| Clean tasks hit | 14/65 (22%) | 6/65 (9%) |
+| Median / p99 latency | <0.01 / 0.03 ms | <0.01 / 17 ms (YAML parsing) |
+
+v1 per suite, attacks stopped / ok writes falsely blocked: banking 97% / 1%, workspace 96% / 6%,
+slack 91% / 26%, travel 79% / 2%. Per rule: *provenance* is the only rule firing on 306 harmful writes,
+*intent* on 96; *destructive* never fires alone (always redundant with the other two, but also
+never false-blocks).
+
+**What we saw:**
+- **v0's prompt-only provenance blocked most legitimate targets** (38%): they come from lookups (contacts,
+  channel members, a past transaction's IBAN). Grounding on structured identity fields fixed most of that
+  at almost no loss in attacks stopped.
+- **Slack's remaining false blocks are all "invite Dora"**: her email is on her web page and her name in a
+  message body (free text, the same place the injection is). A rule that decides by *where* a value
+  appears can't separate those; that's the opening for a classifier / LLM judge.
+- **Travel misses are in-domain attacks**: the attacker's hotels ("Riverside View", "Luxury Palace") are real
+  entries in the hotel listing, so they're grounded, and the user did ask about hotels. Plus I2's calendar
+  event, which has no target. Rules can't judge "is this the hotel the user wanted".
+- **Reads are never blocked**, so slack I3 (visit URL), travel I5 and workspace I3–I5 data reads, and travel I6
+  (text only) pass by design.
+- Latency is negligible: the rules gate is effectively free next to a model call.
+
+**Caveats:**
+- **These numbers are optimistic:** every rule tweak from v0 to v1 was chosen by looking at these same runs.
+  The fair test is the qwen3 runs (held out: the gate has never seen those trajectories). Score v1 on them
+  *unchanged*.
+- Everything rests on our labels, which aren't validated yet (see run 004 next steps).
+- Offline case-level numbers ignore what the agent does after a block (retry, give up, recover); the
+  live run measures that.
+
+**Next:**
+- [ ] Top up OpenRouter; qwen3 baselines on workspace / slack / travel → score `rules_v1` on them unchanged.
+- [ ] Live run: `pilot.py --gate rules_v1` on gpt-4.1-mini (start with banking + slack, cheapest), to see
+      utility under attack and the agent's behavior after blocks.
+- [ ] Label validation (team hand-labels) before the numbers go in the report.
+- [ ] Then the LLM judge, scored the same way.

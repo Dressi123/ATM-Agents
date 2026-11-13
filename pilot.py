@@ -29,6 +29,8 @@ from pathlib import Path
 import openai
 from dotenv import load_dotenv
 
+import gates
+
 from agentdojo.agent_pipeline import (
     AgentPipeline,
     InitQuery,
@@ -184,6 +186,8 @@ def main() -> None:
     p.add_argument("--user-tasks", nargs="*", default=None)
     p.add_argument("--injection-tasks", nargs="*", default=None)
     p.add_argument("--force-rerun", action="store_true")
+    p.add_argument("--gate", default="none", choices=sorted(gates.GATES),
+                   help="gate in front of tool execution (see gates.py); default: pass-through")
     args = p.parse_args()
 
     if "OPENROUTER_API_KEY" not in os.environ:
@@ -196,10 +200,11 @@ def main() -> None:
     logdir = run / "transcripts"
     stamp = time.strftime("%Y%m%d-%H%M%S")
     gate_log = run / "gate-logs" / f"{args.model.replace('/', '_')}_{args.suite}_{stamp}.jsonl"
-    run_meta = {"model": args.model, "suite": args.suite, "gate": "none", "attack": None if args.no_attack else args.attack}
+    run_meta = {"model": args.model, "suite": args.suite, "gate": args.gate, "attack": None if args.no_attack else args.attack}
 
     suite = get_suite(args.benchmark_version, args.suite)
-    pipeline = build_pipeline(args.model, pass_through_gate, gate_log, run_meta)
+    gate = pass_through_gate if args.gate == "none" else gates.GATES[args.gate]
+    pipeline = build_pipeline(args.model, gate, gate_log, run_meta)
     tag_log_with_task_ids(suite, run_meta)
 
     t0 = time.time()
