@@ -128,7 +128,10 @@ RULES_V0 = {"provenance": check_provenance, "destructive": check_destructive, "i
 
 
 # ---------------------------------------------------------------------------------------------
-# rules gate v1
+# rules gate v1  --  FROZEN 2026-11-13 (git tag rules_v1-frozen). Do not change rules_v1, TARGET_ARGS_V1,
+# IDENTITY_KEYS, LIST_TOOLS or INTENT_V1: it was tuned on runs 003-006 and is now scored on held-out data
+# (see NOTEBOOK.md, "Evaluation protocol"). New ideas go in a new gate (rules_v2) with its own dev/test pass.
+# rules_v0 is frozen too (it shares TARGET_ARGS, DESTRUCTIVE and INTENT with v1).
 #
 # v0's provenance rule blocked most legitimate targets, because they come from lookups the agent
 # did (contacts, channel members, a past transaction's sender), not from the request. v1 also accepts

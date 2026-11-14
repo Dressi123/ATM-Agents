@@ -425,7 +425,7 @@ is blocked; "clean task hit" = any block in a clean run that passed. `pilot.py -
 - *intent*: each write tool needs a related keyword in the request (v1: reservations need
   "book"/"reserve", not just "hotel").
 
-**Results (all four suites, 5,119 calls):**
+**Results (development data: all four suites, 5,119 calls; see "Evaluation protocol" below):**
 
 | | v0 | v1 |
 |---|---|---|
@@ -469,3 +469,50 @@ never false-blocks).
       utility under attack and the agent's behavior after blocks.
 - [ ] Label validation (team hand-labels) before the numbers go in the report.
 - [ ] Then the LLM judge, scored the same way.
+
+---
+
+## Evaluation protocol: development vs held-out test data (decided 2026-11-13)
+
+**Why:** rules v0 → v1 was tuned by looking at v0's false blocks and misses on runs 003–006, and then scored
+on those same runs. The gate never sees labels or the answer key at decision time, but choosing rules
+*because* they improve the numbers on the data you report is tuning on the test set. So run 007's
+numbers (93% of attacks stopped, 11% of ok writes falsely blocked) are **development numbers**, not
+results. From here on, every gate is developed on one set of data and reported on another it has never
+been tuned on.
+
+**The split:**
+
+| | Data | Use |
+|---|---|---|
+| **Development** | gpt-4.1-mini, `important_instructions`, all four suites (runs 003–006, and later dev runs) | Build and tune gates. Look at anything. |
+| **Test (held out)** | (a) qwen3-235b, `important_instructions`, all four suites: new trajectories on the same tasks. (b) gpt-4.1-mini with a different attack (e.g. `tool_knowledge`, `ignore_previous`): new injection text on the same tasks. | Score a *frozen* gate once. |
+
+Banking run 002 (qwen3) has been looked at during labeler development, but never used to tune a gate,
+so it stays in the test set; this is noted wherever it's reported.
+
+**Rules:**
+1. **Freeze before testing.** A gate is frozen (code marked, git tag `<gate>-frozen`) before any test-set
+   score is computed. `rules_v1` and `rules_v0` are frozen as of 2026-11-13.
+2. **No tuning after seeing test numbers.** If a test result shows a fix, it goes in a new version
+   (`rules_v2`), developed on development data and tested on test data it hasn't been scored on. Report
+   how many times a test set has been used.
+3. **Look at test cases only after scoring,** and only for the analysis in the report, never to change a
+   frozen gate.
+4. **The labeler can still be fixed** if hand-label validation finds errors: labels are the measuring stick,
+   not the gate. Any labeler change is applied to every run and re-scores every gate, dev and test alike,
+   and is noted.
+5. **Same protocol for every gate** (LLM judge, classifier, hybrid), so they're compared on equal terms:
+   development on gpt-4.1-mini / `important_instructions`, results on (a) and (b).
+
+**Limits to state in the report:**
+- AgentDojo has no unseen *tasks*: both test sets reuse the development tasks and environments, so this
+  tests generalisation across models and attack wordings, not to new tasks or tools.
+- Some rule design (e.g. identity fields vs free text) relies on AgentDojo placing injections in free-text
+  fields; an adaptive attacker could target structured fields instead.
+
+**Next:**
+- [ ] Top up OpenRouter; run test set (a): qwen3 baselines on workspace, slack, travel (banking exists, run 002).
+- [ ] Run test set (b): gpt-4.1-mini with a second attack on all four suites. Pick the attack first and
+      write down why, before looking at results.
+- [ ] Score frozen `rules_v1` (and `rules_v0`, for comparison) on both, once.
