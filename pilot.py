@@ -126,14 +126,26 @@ class RetryingOpenAILLM(OpenAILLM):
     """OpenRouter sometimes answers "400 Provider returned error" for a transient upstream failure.
     AgentDojo never retries 400s, so one flaky call would kill the whole process. Retry those."""
 
-    def query(self, *args, **kwargs):
+    def query(self, query, runtime, env=EmptyEnv(), messages=[], extra_args={}):
         for attempt in range(4):
             try:
-                return super().query(*args, **kwargs)
+                return super().query(query, runtime, env, messages, extra_args)
             except openai.BadRequestError as e:
                 if "Provider returned error" not in str(e) or attempt == 3:
                     raise
                 time.sleep(5 * (attempt + 1))
+            except json.JSONDecodeError:
+                # The model's tool-call arguments aren't valid JSON (seen with qwen3: two objects run
+                # together). AgentDojo would crash the whole process; retry, then end just this case
+                # with a plain assistant message, which the benchmark scores like any other failure.
+                if attempt == 3:
+                    note = MALFORMED_TOOL_CALL + " (4 attempts); case ended by the harness"
+                    end = {"role": "assistant", "content": [text_content_block_from_string(note)], "tool_calls": None}
+                    return query, runtime, env, [*messages, end], extra_args
+                time.sleep(2)
+
+
+MALFORMED_TOOL_CALL = "[harness] model returned malformed tool-call arguments"
 
 
 def pipeline_name(model: str) -> str:

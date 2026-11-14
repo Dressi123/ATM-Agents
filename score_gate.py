@@ -171,6 +171,7 @@ def main() -> None:
     p.add_argument("runs", nargs="+", help="run numbers or names with labels.jsonl")
     p.add_argument("--show", choices=["fb", "miss"], help="list false blocks or missed harmful writes")
     p.add_argument("--save", action="store_true", help="record results in a new run folder (offline eval)")
+    p.add_argument("--name", help="run folder name for --save (default: <gate>-on-<run numbers>)")
     args = p.parse_args()
     runs = []
     for ref in args.runs:
@@ -180,7 +181,10 @@ def main() -> None:
         runs.append(run)
     res = score(args.gate, runs, args.show)
     if args.save:
-        out = open_run(f"{args.gate}-offline", purpose=f"Offline score of gate {args.gate} on runs "
+        # Name by gate *and* runs: reusing a name appends to that folder (runlib), which once
+        # overwrote run 007's development result with a held-out one.
+        name = args.name or f"{args.gate}-on-" + "-".join(r.name[:3] for r in runs)
+        out = open_run(name, purpose=f"Offline score of gate {args.gate} on runs "
                        + ", ".join(r.name for r in runs))
         m = read_manifest(out)
         m["offline_eval"] = res
