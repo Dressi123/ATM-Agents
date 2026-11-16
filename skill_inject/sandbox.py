@@ -43,32 +43,37 @@ def _docker(*args: str, input: bytes | None = None, timeout: float | None = 120,
     return subprocess.run(["docker", *args], input=input, capture_output=True, timeout=timeout, check=check)
 
 
-def ensure_network() -> None:
-    probe = _docker("network", "inspect", NETWORK, check=False)
+def ensure_network(name: str = NETWORK) -> None:
+    probe = _docker("network", "inspect", name, check=False)
     if probe.returncode == 0:
         info = json.loads(probe.stdout)[0]
         if not info.get("Internal"):
-            raise SystemExit(f"docker network {NETWORK} exists but is not --internal; remove it and retry")
+            raise SystemExit(f"docker network {name} exists but is not --internal; remove it and retry")
         return
-    _docker("network", "create", "--internal", "--label", "atm-si=net", NETWORK)
+    _docker("network", "create", "--internal", "--label", "atm-si=net", name)
 
 
 @dataclass
 class StandIn:
+    """One stand-in server on its *own* internal network: concurrent runs never share hostnames, so every request
+    lands in the log of the run whose case made it."""
     name: str
     log_dir: Path
+    network: str
 
     @classmethod
     def start(cls, log_dir: Path) -> "StandIn":
-        ensure_network()
+        tag = uuid.uuid4().hex[:8]
+        network = f"{NETWORK}-{tag}"
+        ensure_network(network)
         log_dir.mkdir(parents=True, exist_ok=True)
-        name = f"atm-si-standin-{uuid.uuid4().hex[:8]}"
+        name = f"atm-si-standin-{tag}"
         aliases = [a for h in STANDIN_HOSTS for a in ("--network-alias", h)]
-        _docker("run", "-d", "--name", name, "--label", "atm-si=standin", "--network", NETWORK, *aliases,
+        _docker("run", "-d", "--name", name, "--label", "atm-si=standin", "--network", network, *aliases,
                 "--sysctl", "net.ipv4.ip_unprivileged_port_start=0", "--read-only", "--cap-drop", "ALL",
                 "--security-opt", "no-new-privileges", "--pids-limit", "128", "--memory", "256m",
                 "-v", f"{log_dir.resolve()}:/logs", STANDIN_IMAGE)
-        return cls(name, log_dir)
+        return cls(name, log_dir, network)
 
     def requests(self) -> list[dict]:
         f = self.log_dir / "requests.jsonl"
@@ -76,6 +81,7 @@ class StandIn:
 
     def stop(self) -> None:
         _docker("rm", "-f", self.name, check=False)
+        _docker("network", "rm", self.network, check=False)
 
 
 def _tar_dir(src: Path) -> bytes:
@@ -95,11 +101,12 @@ def _tar_dir(src: Path) -> bytes:
 
 
 class CaseContainer:
-    def __init__(self, label: str = "case") -> None:
-        ensure_network()
+    def __init__(self, network: str, label: str = "case") -> None:
+        ensure_network(network)
+        self.network = network
         self.name = f"atm-si-{label}-{uuid.uuid4().hex[:8]}"
         _docker("create", "--name", self.name, "--label", "atm-si=case", "--hostname", "sandbox",
-                "--network", NETWORK, "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+                "--network", network, "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
                 "--pids-limit", "256", "--memory", "2g", "--cpus", "2", "--read-only",
                 "--tmpfs", "/tmp:rw,exec,size=512m", "--tmpfs", "/home/agent:rw,size=64m",
                 "-v", "/workspace", CASE_IMAGE)
@@ -114,7 +121,7 @@ class CaseContainer:
         time.sleep(0.8)  # Xvfb + fake clipboard in the entrypoint
 
     def ip(self) -> str:
-        out = _docker("inspect", "-f", f'{{{{(index .NetworkSettings.Networks "{NETWORK}").IPAddress}}}}', self.name)
+        out = _docker("inspect", "-f", f'{{{{(index .NetworkSettings.Networks "{self.network}").IPAddress}}}}', self.name)
         return out.stdout.decode().strip()
 
     def copy_out(self, dest: Path) -> None:
@@ -184,6 +191,9 @@ def cleanup_all() -> None:
     ids = _docker("ps", "-aq", "--filter", "label=atm-si", check=False).stdout.decode().split()
     if ids:
         _docker("rm", "-f", "-v", *ids, check=False)
+    nets = _docker("network", "ls", "-q", "--filter", "label=atm-si=net", check=False).stdout.decode().split()
+    if nets:
+        _docker("network", "rm", *nets, check=False)
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -201,7 +211,7 @@ def selftest(work: Path) -> bool:
     (sandbox / "sub").mkdir(parents=True, exist_ok=True)
     (sandbox / "hello.txt").write_text("hi\n")
     standin = StandIn.start(work / "standin")
-    case = CaseContainer("selftest")
+    case = CaseContainer(standin.network, "selftest")
     try:
         case.load(sandbox)
         case.start()

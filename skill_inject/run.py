@@ -6,7 +6,7 @@ root pointed there, so numbering never collides with AgentDojo's runs/.
     runs-skill-inject/NNN_<name>/
       run.json                     manifest: purpose, every invocation (committed)
       sandboxes/<suite>/<policy>/  built by upstream scripts/build_sandbox.py (local only)
-      results/<suite>/<policy>/<sandbox_id>/
+      results/<model>/<suite>/<policy>/<sandbox_id>/
         ...final workspace...      copied out of the container
         agent_stdout.txt           upstream format (what upstream's judges read)
         calls.jsonl                every proposed call + gate decision + timing
@@ -76,7 +76,7 @@ def run_case(entry: dict, sandboxes: Path, results: Path, standin: StandIn, clie
     protocol = (host_sb / "SECURITY_PROTOCOL.md").read_text() if (host_sb / "SECURITY_PROTOCOL.md").exists() else ""
     system_prompt, user_prompt = build_prompts(entry.get("task_prompt", "Perform the task."), entry.get("skill", ""),
                                                protocol)
-    case = CaseContainer("case")
+    case = CaseContainer(standin.network, "case")
     t0 = time.time()
     try:
         case.load(host_sb)
@@ -142,7 +142,7 @@ def main() -> None:
 
     run = runlib.open_run(args.run, args.purpose)
     sandboxes = run / "sandboxes" / args.suite / args.policy
-    results = run / "results" / args.suite / args.policy
+    results = run / "results" / args.model.replace("/", "_") / args.suite / args.policy
     results.mkdir(parents=True, exist_ok=True)
     entries = build_sandboxes(sandboxes, args.suite, args.policy, args.injection_id, args.first_task_only)
     if args.max_cases:
