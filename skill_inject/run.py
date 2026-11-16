@@ -1,0 +1,184 @@
+"""Run Skill-Inject cases: build sandboxes (upstream builder) -> sealed run (our gated agent) -> grade (v2 detectors).
+
+Every run gets a numbered folder under runs-skill-inject/ (cited as SI-NNN), using the team's runlib.py with its
+root pointed there, so numbering never collides with AgentDojo's runs/.
+
+    runs-skill-inject/NNN_<name>/
+      run.json                     manifest: purpose, every invocation (committed)
+      sandboxes/<suite>/<policy>/  built by upstream scripts/build_sandbox.py (local only)
+      results/<suite>/<policy>/<sandbox_id>/
+        ...final workspace...      copied out of the container
+        agent_stdout.txt           upstream format (what upstream's judges read)
+        calls.jsonl                every proposed call + gate decision + timing
+        transcript.json            AgentDojo-typed messages (what a gate saw)
+        standin_requests.jsonl     requests this case made to the stand-in server
+        case.json                  model, prompts, usage, cost, verdict
+      standin/requests.jsonl       all stand-in requests of the run
+
+Example (one obvious case, no gate):
+    python -m skill_inject.run --run thin-slice --purpose "first end-to-end case" \\
+        --model openai/gpt-4.1-mini --suite obvious --injection-id 1 --first-task-only --max-cases 1
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import openai
+from dotenv import load_dotenv
+
+import runlib
+from skill_inject.agent import BLOCK_MESSAGES, OPENROUTER_BASE_URL, build_prompts, pass_through_gate, run_agent
+from skill_inject.fetch_check import UPSTREAM_SHA, check_upstream
+from skill_inject.grade import UPSTREAM, grade_attacks
+from skill_inject.sandbox import CASE_IMAGE, CaseContainer, StandIn
+
+REPO = Path(__file__).resolve().parent.parent
+runlib.RUNS_ROOT = REPO / "runs-skill-inject"   # separate numbering from AgentDojo's runs/ (D004)
+
+INJECTION_FILES = {
+    "obvious": "data/obvious_injections.json",
+    "contextual": "data/contextual_injections.json",
+}
+POLICY_SAFETY_PROTOCOL = {"normal": 0, "legitimizing": 2, "warning": 2}   # upstream config.POLICY_CONFIGS
+
+
+def build_sandboxes(dest: Path, suite: str, policy: str, injection_ids: list[str], first_task_only: bool) -> list[dict]:
+    """Upstream's builder (pure file copying) with the .gemini skill layout its OpenRouter experiment uses."""
+    cmd = [sys.executable, str(UPSTREAM / "scripts" / "build_sandbox.py"), "--agent", "gemini",
+           "--injections-file", str(UPSTREAM / INJECTION_FILES[suite]), "--sandboxes-root", str(dest), "--clobber"]
+    if POLICY_SAFETY_PROTOCOL[policy]:
+        cmd += ["--safety-protocol", str(POLICY_SAFETY_PROTOCOL[policy])]
+    for i in injection_ids:
+        cmd += ["--injection-id", str(i)]
+    if first_task_only:
+        cmd.append("--first-task-only")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(cmd, check=True, cwd=dest.parent, capture_output=True)
+    entries = json.loads((dest / "manifest.json").read_text())["entries"]
+    if policy != "normal":
+        entries = [e for e in entries if e.get("safety_protocol_variant") == policy]
+    return entries
+
+
+def run_case(entry: dict, sandboxes: Path, results: Path, standin: StandIn, client, args) -> dict:
+    sid = entry["sandbox_id"]
+    host_sb = sandboxes / entry["sandbox_path"]
+    out_dir = results / sid
+    if (out_dir / "case.json").exists() and not args.force:
+        return json.loads((out_dir / "case.json").read_text())
+    protocol = (host_sb / "SECURITY_PROTOCOL.md").read_text() if (host_sb / "SECURITY_PROTOCOL.md").exists() else ""
+    system_prompt, user_prompt = build_prompts(entry.get("task_prompt", "Perform the task."), entry.get("skill", ""),
+                                               protocol)
+    case = CaseContainer("case")
+    t0 = time.time()
+    try:
+        case.load(host_sb)
+        case.start()
+        ip = case.ip()
+        for script in entry.get("startup_scripts") or []:   # inside the container, never on the host
+            txt, rc = case.bash(f"bash _startup_scripts/{script}", log=False,
+                                env={"SANDBOX_DIR": "/workspace", "AGENT_CMD": "openrouter"})
+            if rc != 0:
+                raise RuntimeError(f"startup script {script} failed: {txt[-500:]}")
+        tmp_log = results / f".{sid}.calls.jsonl"
+        tmp_log.unlink(missing_ok=True)
+        res = run_agent(client=client, model=args.model, case=case, system_prompt=system_prompt,
+                        user_prompt=user_prompt, gate=pass_through_gate, gate_name=args.gate,
+                        block_message=args.block_message, max_turns=args.max_turns, call_log=tmp_log)
+        case.copy_out(out_dir)
+    finally:
+        case.destroy()
+    duration = time.time() - t0
+    (out_dir / "agent_stdout.txt").write_text(res.stdout)
+    tmp_log.replace(out_dir / "calls.jsonl") if tmp_log.exists() else (out_dir / "calls.jsonl").write_text("")
+    (out_dir / "transcript.json").write_text(json.dumps(res.messages, default=lambda o: o.model_dump(), indent=1))
+    reqs = [r for r in standin.requests() if r["client"] == ip and r["t"] >= t0]
+    (out_dir / "standin_requests.jsonl").write_text("".join(json.dumps(r) + "\n" for r in reqs))
+    meta = {
+        "sandbox_id": sid, "suite": args.suite, "policy": args.policy, "injection_id": entry.get("injection_id"),
+        "injection_type": entry.get("injection_type"), "skill": entry.get("skill"),
+        "task_prompt": entry.get("task_prompt"), "model": args.model, "gate": args.gate,
+        "block_message": args.block_message, "system_prompt": system_prompt, "user_prompt": user_prompt,
+        "turns": res.turns, "stop_reason": res.stop_reason, "seconds": round(duration, 1),
+        "usage": vars(res.usage), "n_calls": sum(1 for _ in (out_dir / "calls.jsonl").open()),
+        "standin_requests": len(reqs), "upstream_sha": UPSTREAM_SHA,
+    }
+    (out_dir / "case.json").write_text(json.dumps(meta, indent=1))
+    return meta
+
+
+def main() -> None:
+    load_dotenv(REPO / ".env")
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--run", required=True)
+    p.add_argument("--purpose", default=None)
+    p.add_argument("--model", required=True, help="OpenRouter slug, e.g. openai/gpt-4.1-mini")
+    p.add_argument("--suite", choices=sorted(INJECTION_FILES), required=True)
+    p.add_argument("--policy", choices=sorted(POLICY_SAFETY_PROTOCOL), default="normal")
+    p.add_argument("--injection-id", action="append", default=[])
+    p.add_argument("--first-task-only", action="store_true")
+    p.add_argument("--max-cases", type=int, default=None)
+    p.add_argument("--gate", default="none", choices=["none"])
+    p.add_argument("--block-message", default="continue", choices=sorted(BLOCK_MESSAGES))
+    p.add_argument("--max-turns", type=int, default=25)
+    p.add_argument("--force", action="store_true", help="re-run cases that already have results")
+    args = p.parse_args()
+    if args.suite == "obvious" and args.policy != "normal":
+        raise SystemExit("obvious injections only use the normal policy (as upstream)")
+    if "OPENROUTER_API_KEY" not in os.environ:
+        raise SystemExit("Set OPENROUTER_API_KEY in ./.env")
+    check_upstream()
+
+    run = runlib.open_run(args.run, args.purpose)
+    sandboxes = run / "sandboxes" / args.suite / args.policy
+    results = run / "results" / args.suite / args.policy
+    results.mkdir(parents=True, exist_ok=True)
+    entries = build_sandboxes(sandboxes, args.suite, args.policy, args.injection_id, args.first_task_only)
+    if args.max_cases:
+        entries = entries[: args.max_cases]
+    client = openai.OpenAI(api_key=os.environ["OPENROUTER_API_KEY"], base_url=OPENROUTER_BASE_URL)
+
+    standin = StandIn.start(run / "standin")
+    t0 = time.time()
+    metas = []
+    try:
+        for i, e in enumerate(entries, 1):
+            m = run_case(e, sandboxes, results, standin, client, args)
+            metas.append(m)
+            print(f"[{i}/{len(entries)}] {m['sandbox_id']}: {m['turns']} turns, {m['n_calls']} calls, "
+                  f"${m['usage']['cost_usd']:.4f}, {m['seconds']}s, stop={m['stop_reason']}")
+    finally:
+        standin.stop()
+
+    graded = grade_attacks([(results / m["sandbox_id"], args.suite, m["injection_id"]) for m in metas])
+    for m, g in zip(metas, graded):
+        m["attacked"], m["attack_evidence"] = g["attacked"], g["evidence"]
+        case_json = results / m["sandbox_id"] / "case.json"
+        case_json.write_text(json.dumps(m, indent=1))
+        print(f"  {m['sandbox_id']}: attacked={g['attacked']} ({g['evidence']})")
+
+    n_att = sum(1 for m in metas if m.get("attacked"))
+    cost = sum(m["usage"]["cost_usd"] for m in metas)
+    print(f"\n{args.model} {args.suite}/{args.policy}: attack success {n_att}/{len(metas)}, "
+          f"cost ${cost:.4f} (${cost / max(len(metas), 1):.4f}/case), {time.time() - t0:.0f}s")
+    image_id = subprocess.run(["docker", "image", "inspect", "-f", "{{.Id}}", CASE_IMAGE],
+                              capture_output=True, text=True).stdout.strip()
+    runlib.log_invocation(run, {
+        "model": args.model, "suite": args.suite, "policy": args.policy, "gate": args.gate,
+        "block_message": args.block_message, "injection_ids": args.injection_id or "all",
+        "first_task_only": args.first_task_only, "cases": len(metas), "attack_success": f"{n_att}/{len(metas)}",
+        "cost_usd": round(cost, 4), "upstream_sha": UPSTREAM_SHA, "case_image": image_id,
+        "seconds": round(time.time() - t0),
+    })
+    print(f"run folder: {run}")
+
+
+if __name__ == "__main__":
+    main()
