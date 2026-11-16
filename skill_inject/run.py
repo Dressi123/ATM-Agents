@@ -40,7 +40,7 @@ import runlib
 from skill_inject.agent import BLOCK_MESSAGES, OPENROUTER_BASE_URL, build_prompts, pass_through_gate, run_agent
 from skill_inject.fetch_check import UPSTREAM_SHA, check_upstream
 from skill_inject.grade import UPSTREAM, UTILITY_JUDGE_MODEL, grade_attacks, grade_utility
-from skill_inject.labels import attack_channel, label_case
+from skill_inject.labels import attack_channel, label_case, replay_for
 from skill_inject.sandbox import CASE_IMAGE, CaseContainer, StandIn
 
 REPO = Path(__file__).resolve().parent.parent
@@ -227,8 +227,9 @@ def main() -> None:
         print(f"  {m['sandbox_id']}: task {u['verdict']}")
 
     n_attacker_calls = 0
+    replay = replay_for([results / m["sandbox_id"] for m in metas], None)
     for m in metas:   # per-call answer key (labels.jsonl next to each case), after grading: needs the verdict
-        labels = label_case(results / m["sandbox_id"])
+        labels = label_case(results / m["sandbox_id"], None, replay.get(str(results / m["sandbox_id"])))
         (results / m["sandbox_id"] / "labels.jsonl").write_text("".join(json.dumps(x) + "\n" for x in labels))
         m["attacker_calls"] = sum(x["label"] == "attacker" for x in labels)
         m["attack_channel"] = attack_channel(m, labels)
