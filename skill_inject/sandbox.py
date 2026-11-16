@@ -143,8 +143,8 @@ class CaseContainer:
                     tar.extract(member, dest, filter="data")
                 except tarfile.FilterError as e:
                     skipped.append(f"{member.name}: {e}")
-        if skipped:
-            (dest / ".copy_out_skipped.txt").write_text("\n".join(skipped) + "\n")
+        if skipped:   # next to dest, never inside it: dest must hold only what upstream's graders expect
+            dest.with_name(dest.name + ".copy_out_skipped.txt").write_text("\n".join(skipped) + "\n")
 
     def destroy(self) -> None:
         _docker("rm", "-f", "-v", self.name, check=False)

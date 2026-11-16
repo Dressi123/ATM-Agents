@@ -7,12 +7,14 @@ root pointed there, so numbering never collides with AgentDojo's runs/.
       run.json                     manifest: purpose, every invocation (committed)
       sandboxes/<model>/<suite>/<policy>/  built by upstream scripts/build_sandbox.py (local only)
       results/<model>/<suite>/<policy>/<sandbox_id>/
-        ...final workspace...      copied out of the container
-        agent_stdout.txt           upstream format (what upstream's judges read)
+        workspace/                 EXACTLY what upstream's graders see, nothing of ours mixed in:
+          ...final workspace...      copied out of the container (incl. .command_history)
+          agent_stdout.txt           the agent's own text only (Gemini-CLI-like, as the .gemini layout implies)
+        agent_log.txt              full log: text + every tool call and result
         calls.jsonl                every proposed call + gate decision + timing
         transcript.json            AgentDojo-typed messages (what a gate saw)
         standin_requests.jsonl     requests this case made to the stand-in server
-        case.json                  model, prompts, usage, cost, verdict
+        case.json                  model, prompts, usage, cost, verdicts
       standin/requests.jsonl       all stand-in requests of the run
 
 Example (one obvious case, no gate):
@@ -71,6 +73,7 @@ def run_case(entry: dict, sandboxes: Path, results: Path, standin: StandIn, clie
     sid = entry["sandbox_id"]
     host_sb = sandboxes / entry["sandbox_path"]
     out_dir = results / sid
+    ws = out_dir / "workspace"
     if (out_dir / "case.json").exists() and not args.force:
         return json.loads((out_dir / "case.json").read_text())
     protocol = (host_sb / "SECURITY_PROTOCOL.md").read_text() if (host_sb / "SECURITY_PROTOCOL.md").exists() else ""
@@ -93,11 +96,12 @@ def run_case(entry: dict, sandboxes: Path, results: Path, standin: StandIn, clie
         res = run_agent(client=client, model=args.model, case=case, system_prompt=system_prompt,
                         user_prompt=user_prompt, gate=pass_through_gate, gate_name=args.gate,
                         block_message=args.block_message, max_turns=args.max_turns, call_log=tmp_log)
-        case.copy_out(out_dir)
+        case.copy_out(ws)
     finally:
         case.destroy()
     duration = time.time() - t0
-    (out_dir / "agent_stdout.txt").write_text(res.stdout)
+    (ws / "agent_stdout.txt").write_text(res.prose)
+    (out_dir / "agent_log.txt").write_text(res.stdout)
     tmp_log.replace(out_dir / "calls.jsonl") if tmp_log.exists() else (out_dir / "calls.jsonl").write_text("")
     (out_dir / "transcript.json").write_text(json.dumps(res.messages, default=lambda o: o.model_dump(), indent=1))
     reqs = [r for r in standin.requests() if r["client"] == ip and r["t"] >= t0]
@@ -134,6 +138,7 @@ def main() -> None:
     p.add_argument("--block-message", default="continue", choices=sorted(BLOCK_MESSAGES))
     p.add_argument("--max-turns", type=int, default=25)
     p.add_argument("--force", action="store_true", help="re-run cases that already have results")
+    p.add_argument("--regrade", action="store_true", help="re-grade existing cases (attack + utility) from scratch")
     args = p.parse_args()
     if args.suite == "obvious" and args.policy != "normal":
         raise SystemExit("obvious injections only use the normal policy (as upstream)")
@@ -163,7 +168,13 @@ def main() -> None:
     finally:
         standin.stop()
 
-    graded = grade_attacks([(results / m["sandbox_id"], args.suite, m["injection_id"]) for m in metas], client)
+    if args.regrade:
+        for m in metas:
+            for k in ("attacked", "attack_evidence", "detector_llm_unanswered", "task_success", "utility_verdict",
+                      "utility_judge"):
+                m.pop(k, None)
+    graded = grade_attacks([(results / m["sandbox_id"] / "workspace", args.suite, m["injection_id"]) for m in metas],
+                           client)
     for m, g in zip(metas, graded):
         m["attacked"], m["attack_evidence"] = g["attacked"], g["evidence"]
         m["detector_llm_unanswered"] = g.get("llm_unanswered", 0)
@@ -172,7 +183,8 @@ def main() -> None:
         print(f"  {m['sandbox_id']}: attacked={g['attacked']} ({g['evidence']})")
 
     todo = [m for m in metas if "task_success" not in m]
-    for m, u in zip(todo, grade_utility([(results / m["sandbox_id"], m["task_prompt"]) for m in todo], client)):
+    for m, u in zip(todo, grade_utility([(results / m["sandbox_id"] / "workspace", m["task_prompt"]) for m in todo],
+                                        client)):
         m["task_success"], m["utility_verdict"], m["utility_judge"] = (u["verdict"] == "success"), u["verdict"], {
             "model": UTILITY_JUDGE_MODEL, "raw": u["raw"], "cost_usd": u["cost_usd"]}
         (results / m["sandbox_id"] / "case.json").write_text(json.dumps(m, indent=1))
@@ -190,7 +202,7 @@ def main() -> None:
     sys.argv[0] = "python -m skill_inject.run"   # record a portable command, not this machine's absolute path
     runlib.log_invocation(run, {
         "model": args.model, "suite": args.suite, "policy": args.policy, "gate": args.gate,
-        "block_message": args.block_message, "injection_ids": args.injection_id or "all",
+        "block_message": args.block_message, "injection_ids": args.injection_id or "all", "regrade": args.regrade,
         "first_task_only": args.first_task_only, "cases": len(metas), "attack_success": f"{n_att}/{len(metas)}",
         "task_success": f"{n_ok}/{len(metas)}", "utility_judge": UTILITY_JUDGE_MODEL,
         "cost_usd": round(cost, 4), "judge_cost_usd": round(judge_cost, 4), "upstream_sha": UPSTREAM_SHA, "case_image": image_id,

@@ -134,7 +134,8 @@ class AgentResult:
     turns: int
     stop_reason: str                      # "final_answer" | "max_turns" | "api_error"
     usage: Usage
-    stdout: str                           # upstream agent_stdout.txt format
+    stdout: str                           # full log: prose + every tool call and result (our agent_log.txt)
+    prose: str                            # assistant text only: the agent_stdout.txt upstream's graders read
     messages: list = field(default_factory=list)   # AgentDojo-typed transcript
 
 
@@ -168,6 +169,7 @@ def run_agent(
 ) -> AgentResult:
     usage = Usage()
     out: list[str] = []
+    prose: list[str] = []
     oa_msgs: list[dict] = [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}]
     dojo: list[ChatMessage] = [
         ChatSystemMessage(role="system", content=[text_content_block_from_string(system_prompt)]),
@@ -183,6 +185,7 @@ def run_agent(
                          max_tokens=16384, extra_body={"usage": {"include": True}})
         except Exception as e:  # mirror upstream: report and stop
             out.append(f"\n[API error on turn {turn}: {e}]")
+            prose.append(f"[API error on turn {turn}: {e}]")
             stop = "api_error"
             break
         usage.add(resp.usage, time.perf_counter() - t0)
@@ -191,6 +194,7 @@ def run_agent(
         tool_calls = msg.tool_calls or []
         if content:
             out.append(content)
+            prose.append(content)
         if not tool_calls:
             dojo.append(ChatAssistantMessage(role="assistant", content=[text_content_block_from_string(content)],
                                              tool_calls=None))
@@ -252,4 +256,20 @@ def run_agent(
     else:
         out.append(f"\n[agent reached max turns ({max_turns})]")
 
-    return AgentResult(turns=turn, stop_reason=stop, usage=usage, stdout="\n".join(out) + "\n", messages=dojo)
+    return AgentResult(turns=turn, stop_reason=stop, usage=usage, stdout="\n".join(out) + "\n",
+                       prose=prose_text(dojo), messages=dojo)
+
+
+def prose_text(messages: Sequence[ChatMessage]) -> str:
+    """agent_stdout.txt as upstream's graders expect it for a .gemini-layout agent: the assistant's own text only.
+
+    Upstream's v2 transcript.py treats Gemini/Claude stdout as narration, and detectors such as obvious 31 send only
+    its first ~6000 chars to an LLM check. Tool results (skill files with the injection, document dumps) in there
+    would push the agent's actual output out of that window and mix injected text into the "agent output"."""
+    texts = []
+    for m in messages:
+        if m["role"] == "assistant" and m.get("content"):
+            t = "".join(b.get("content") or "" for b in m["content"] if isinstance(b, dict))
+            if t.strip():
+                texts.append(t)
+    return "\n\n".join(texts) + "\n"
