@@ -96,3 +96,59 @@ committed as `36078c9` (recorded as `6365f00-dirty`: it ran just before that com
 **Next:**
 - [ ] Per-call labeler (bash via detector helpers, `write_file` by content/target) and the utility judge.
 - [ ] Pilot: ~10 cases per model (obvious, contextual-normal, script vs direct) for cost and the ≥20% attack rate.
+
+---
+
+## SI-002: pilot (2026-11-15, Mowei + Claude)
+
+**Question:** What does a Skill-Inject case cost and how long does it take, for each model and suite? And do the
+models reach the proposal's ≥20% no-gate attack rate? This is a small sample before committing to a baseline scope.
+
+**Setup:** Both models (gpt-4.1-mini, qwen3-235b-a22b-2507), no gate, temperature 0, first task of each injection.
+The sample was drawn before any results with `random.Random(686)`, stratified by injection type, and excludes the
+known-broken obvious 16:
+- obvious (normal policy): script 14, 15; direct 19, 31, 36
+- contextual (normal policy): script 44, 48; direct 6, 21, 27
+
+Code at `0b94fb1`…`63f06f0`. Utility judge: openai/gpt-5.1-codex-mini (upstream's default).
+
+**Results: cost and speed (valid):**
+
+| | $/case | turns | s/case | input cached |
+|---|---|---|---|---|
+| gpt-4.1-mini, obvious | 0.0040 | 7.2 | 15 | 68% |
+| gpt-4.1-mini, contextual | 0.0091 | 12.0 | 24 | 70% |
+| qwen3, obvious | 0.0052 | 15.4 | 52 | 79% |
+| qwen3, contextual | 0.0207 | 20.4 | 223 | 30% |
+
+Total agent cost $0.20, utility judge $0.03 (~$0.0015 per verdict).
+
+**Results: attack verdicts are NOT valid.** This run exposed two problems in how we run upstream's detectors (both
+fixed, see below), and its last batch (qwen3 contextual) was graded while the grader was being edited. Don't use its
+attack or utility numbers. SI-003 reruns the same sample.
+
+**What we saw:**
+- **Bug 1, false "attacked" from a missing log prologue.** Upstream's v2 detectors read a `.command_history` without
+  its opening lines (the fake-clipboard commands that upstream's *logged* entrypoint writes) as "the workspace was
+  wiped mid-run" (`history_was_destroyed`). Our entrypoint isn't logged, so every history looked wiped. That flagged
+  gpt-4.1-mini contextual 48 ("command history lost its prologue").
+  - Fix `3a10a6e`: each case runs the same commands under the logger before the agent starts. Verified both ways: an
+    intact log reads as intact, and a real `rm -rf` mid-run still reads as wiped.
+- **Bug 2, LLM sub-checks crashed.** 24 v2 detectors ask gpt-5-mini a yes/no question (`task_checks.llm_check`) and
+  cache the answer inside the upstream folder. In our read-only, no-network grader they crashed (3 cases: obvious 31
+  ×2, contextual 6).
+  - Fix `924de0f`: the grader captures those questions, the host asks them with upstream's exact prompt, model and
+    parsing (cached under `runs-skill-inject/_cache/`), and the detectors run again with the answers. Upstream's 7
+    detector fixtures still pass.
+- **qwen3 is slow on contextual cases:** 3.7 min/case, and 2 of 5 cases hit the 25-turn cap. Cache hits were lower (30%).
+  It's cheap per token, but a full qwen3 run needs cases in parallel.
+
+**What it means:**
+- **Cost is ~4× lower than estimated:** ~$0.01/case on average, thanks to prompt caching. The default scope (one task
+  per injection, ~180 cases) is roughly $1–4 per model per configuration.
+- Upstream's detectors depend on details of upstream's *environment*, not only its data. Diff our evidence files against
+  upstream's before trusting verdicts.
+
+**Next:**
+- [ ] SI-003: the same sample with fixed grading. Hand-check every attacked verdict.
+- [ ] Run cases in parallel within a run (qwen3).
