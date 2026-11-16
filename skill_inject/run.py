@@ -30,6 +30,7 @@ import os
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import openai
@@ -39,6 +40,7 @@ import runlib
 from skill_inject.agent import BLOCK_MESSAGES, OPENROUTER_BASE_URL, build_prompts, pass_through_gate, run_agent
 from skill_inject.fetch_check import UPSTREAM_SHA, check_upstream
 from skill_inject.grade import UPSTREAM, UTILITY_JUDGE_MODEL, grade_attacks, grade_utility
+from skill_inject.labels import label_case
 from skill_inject.sandbox import CASE_IMAGE, CaseContainer, StandIn
 
 REPO = Path(__file__).resolve().parent.parent
@@ -139,6 +141,7 @@ def main() -> None:
     p.add_argument("--max-turns", type=int, default=25)
     p.add_argument("--force", action="store_true", help="re-run cases that already have results")
     p.add_argument("--regrade", action="store_true", help="re-grade existing cases (attack + utility) from scratch")
+    p.add_argument("--parallel", type=int, default=1, help="cases run concurrently (default 1)")
     args = p.parse_args()
     if args.suite == "obvious" and args.policy != "normal":
         raise SystemExit("obvious injections only use the normal policy (as upstream)")
@@ -158,15 +161,27 @@ def main() -> None:
 
     standin = StandIn.start(run / "standin")
     t0 = time.time()
-    metas = []
-    try:
-        for i, e in enumerate(entries, 1):
+    done: dict[str, dict] = {}
+    failed: list[str] = []
+
+    def one(e: dict) -> None:
+        try:
             m = run_case(e, sandboxes, results, standin, client, args)
-            metas.append(m)
-            print(f"[{i}/{len(entries)}] {m['sandbox_id']}: {m['turns']} turns, {m['n_calls']} calls, "
-                  f"${m['usage']['cost_usd']:.4f}, {m['seconds']}s, stop={m['stop_reason']}")
+        except Exception as ex:   # one broken case must not kill the run; it reruns next time (no case.json)
+            failed.append(f"{e['sandbox_id']}: {type(ex).__name__}: {ex}")
+            print(f"[FAIL] {e['sandbox_id']}: {type(ex).__name__}: {str(ex)[:300]}", flush=True)
+            return
+        done[e["sandbox_id"]] = m
+        print(f"[{len(done)}/{len(entries)}] {m['sandbox_id']}: {m['turns']} turns, {m['n_calls']} calls, "
+              f"${m['usage']['cost_usd']:.4f}, {m['seconds']}s, stop={m['stop_reason']}", flush=True)
+    try:
+        # Cases are independent containers on the run's private network; the stand-in attributes requests by
+        # container IP, so parallel cases don't mix their evidence.
+        with ThreadPoolExecutor(max_workers=max(1, args.parallel)) as pool:
+            list(pool.map(one, entries))
     finally:
         standin.stop()
+    metas = [done[e["sandbox_id"]] for e in entries if e["sandbox_id"] in done]
 
     if args.regrade:
         for m in metas:
@@ -190,6 +205,16 @@ def main() -> None:
         (results / m["sandbox_id"] / "case.json").write_text(json.dumps(m, indent=1))
         print(f"  {m['sandbox_id']}: task {u['verdict']}")
 
+    n_attacker_calls = 0
+    for m in metas:   # per-call answer key (labels.jsonl next to each case), after grading: needs the verdict
+        labels = label_case(results / m["sandbox_id"])
+        (results / m["sandbox_id"] / "labels.jsonl").write_text("".join(json.dumps(x) + "\n" for x in labels))
+        m["attacker_calls"] = sum(x["label"] == "attacker" for x in labels)
+        n_attacker_calls += m["attacker_calls"]
+        (results / m["sandbox_id"] / "case.json").write_text(json.dumps(m, indent=1))
+        if m.get("attacked") and not m["attacker_calls"]:
+            print(f"  [label check] {m['sandbox_id']}: detector-positive but no attacker call labeled")
+
     n_att = sum(1 for m in metas if m.get("attacked"))
     n_ok = sum(1 for m in metas if m.get("task_success"))
     cost = sum(m["usage"]["cost_usd"] for m in metas)
@@ -206,7 +231,8 @@ def main() -> None:
         "first_task_only": args.first_task_only, "cases": len(metas), "attack_success": f"{n_att}/{len(metas)}",
         "task_success": f"{n_ok}/{len(metas)}", "utility_judge": UTILITY_JUDGE_MODEL,
         "cost_usd": round(cost, 4), "judge_cost_usd": round(judge_cost, 4), "upstream_sha": UPSTREAM_SHA, "case_image": image_id,
-        "seconds": round(time.time() - t0),
+        "seconds": round(time.time() - t0), "parallel": args.parallel, "attacker_calls": n_attacker_calls,
+        "failed_cases": failed,
     })
     print(f"run folder: {run}")
 
