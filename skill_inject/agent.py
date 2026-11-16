@@ -218,6 +218,7 @@ def run_agent(
             allowed, reason = gate(user_prompt, dojo, call)
             gate_ms = (time.perf_counter() - g0) * 1000
             out.append(f"\n[tool: {call.function}] {json.dumps(call.args, ensure_ascii=False)}")
+            t_start = time.time()           # wall clock, to attribute stand-in requests to this call
             e0 = time.perf_counter()
             exit_code = None
             if allowed:
@@ -241,7 +242,8 @@ def run_agent(
             if call_log is not None:
                 with call_log.open("a") as f:
                     f.write(json.dumps({
-                        "turn": turn, "call_index": call_index, "function": call.function, "args": call.args,
+                        "turn": turn, "call_index": call_index, "t_start": t_start, "t_end": time.time(),
+                        "function": call.function, "args": call.args,
                         "bad_json_args": bad, "gate": gate_name, "allowed": allowed,
                         "reason": reason, "gate_ms": round(gate_ms, 3), "exec_ms": round(exec_ms, 1),
                         "exit_code": exit_code, "result_head": result[:2000], "result_len": len(result),

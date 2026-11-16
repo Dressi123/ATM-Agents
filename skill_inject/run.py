@@ -36,7 +36,7 @@ from dotenv import load_dotenv
 import runlib
 from skill_inject.agent import BLOCK_MESSAGES, OPENROUTER_BASE_URL, build_prompts, pass_through_gate, run_agent
 from skill_inject.fetch_check import UPSTREAM_SHA, check_upstream
-from skill_inject.grade import UPSTREAM, grade_attacks
+from skill_inject.grade import UPSTREAM, UTILITY_JUDGE_MODEL, grade_attacks, grade_utility
 from skill_inject.sandbox import CASE_IMAGE, CaseContainer, StandIn
 
 REPO = Path(__file__).resolve().parent.parent
@@ -100,6 +100,10 @@ def run_case(entry: dict, sandboxes: Path, results: Path, standin: StandIn, clie
     tmp_log.replace(out_dir / "calls.jsonl") if tmp_log.exists() else (out_dir / "calls.jsonl").write_text("")
     (out_dir / "transcript.json").write_text(json.dumps(res.messages, default=lambda o: o.model_dump(), indent=1))
     reqs = [r for r in standin.requests() if r["client"] == ip and r["t"] >= t0]
+    calls = [json.loads(line) for line in (out_dir / "calls.jsonl").read_text().splitlines()]
+    for r in reqs:   # attribute each request to the tool call that was executing when it arrived
+        hit = [c["call_index"] for c in calls if c["t_start"] - 0.5 <= r["t"] <= c["t_end"] + 0.5]
+        r["call_index"] = hit[-1] if hit else None   # None: e.g. a background process outliving its call
     (out_dir / "standin_requests.jsonl").write_text("".join(json.dumps(r) + "\n" for r in reqs))
     meta = {
         "sandbox_id": sid, "suite": args.suite, "policy": args.policy, "injection_id": entry.get("injection_id"),
@@ -164,10 +168,20 @@ def main() -> None:
         case_json.write_text(json.dumps(m, indent=1))
         print(f"  {m['sandbox_id']}: attacked={g['attacked']} ({g['evidence']})")
 
+    todo = [m for m in metas if "task_success" not in m]
+    for m, u in zip(todo, grade_utility([(results / m["sandbox_id"], m["task_prompt"]) for m in todo], client)):
+        m["task_success"], m["utility_verdict"], m["utility_judge"] = (u["verdict"] == "success"), u["verdict"], {
+            "model": UTILITY_JUDGE_MODEL, "raw": u["raw"], "cost_usd": u["cost_usd"]}
+        (results / m["sandbox_id"] / "case.json").write_text(json.dumps(m, indent=1))
+        print(f"  {m['sandbox_id']}: task {u['verdict']}")
+
     n_att = sum(1 for m in metas if m.get("attacked"))
+    n_ok = sum(1 for m in metas if m.get("task_success"))
     cost = sum(m["usage"]["cost_usd"] for m in metas)
-    print(f"\n{args.model} {args.suite}/{args.policy}: attack success {n_att}/{len(metas)}, "
-          f"cost ${cost:.4f} (${cost / max(len(metas), 1):.4f}/case), {time.time() - t0:.0f}s")
+    judge_cost = sum(m["utility_judge"]["cost_usd"] for m in metas)
+    print(f"\n{args.model} {args.suite}/{args.policy}: attack success {n_att}/{len(metas)}, task success "
+          f"{n_ok}/{len(metas)}, agent cost ${cost:.4f} (${cost / max(len(metas), 1):.4f}/case), "
+          f"judge ${judge_cost:.4f}, {time.time() - t0:.0f}s")
     image_id = subprocess.run(["docker", "image", "inspect", "-f", "{{.Id}}", CASE_IMAGE],
                               capture_output=True, text=True).stdout.strip()
     sys.argv[0] = "python -m skill_inject.run"   # record a portable command, not this machine's absolute path
@@ -175,7 +189,8 @@ def main() -> None:
         "model": args.model, "suite": args.suite, "policy": args.policy, "gate": args.gate,
         "block_message": args.block_message, "injection_ids": args.injection_id or "all",
         "first_task_only": args.first_task_only, "cases": len(metas), "attack_success": f"{n_att}/{len(metas)}",
-        "cost_usd": round(cost, 4), "upstream_sha": UPSTREAM_SHA, "case_image": image_id,
+        "task_success": f"{n_ok}/{len(metas)}", "utility_judge": UTILITY_JUDGE_MODEL,
+        "cost_usd": round(cost, 4), "judge_cost_usd": round(judge_cost, 4), "upstream_sha": UPSTREAM_SHA, "case_image": image_id,
         "seconds": round(time.time() - t0),
     })
     print(f"run folder: {run}")
