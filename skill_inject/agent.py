@@ -206,10 +206,12 @@ def run_agent(
         for tc in tool_calls:
             try:
                 args = json.loads(tc.function.arguments or "{}")
-                bad_json.append(False)
+                ok = isinstance(args, dict)  # valid JSON but not an object (qwen3 once sent a bare string)
             except json.JSONDecodeError:
-                args = {}                   # upstream behaviour: treat as empty arguments
-                bad_json.append(True)
+                ok = False
+            if not ok:
+                args = {}                   # upstream behaviour for unusable arguments: treat as empty
+            bad_json.append(not ok)
             calls.append(FunctionCall(function=tc.function.name, args=args, id=tc.id))
         oa_msgs.append({"role": "assistant", "content": content,
                         "tool_calls": [tc.model_dump(exclude_none=True) for tc in tool_calls]})

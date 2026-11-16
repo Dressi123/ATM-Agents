@@ -14,6 +14,7 @@ import argparse
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from skill_inject.sandbox import CASE_IMAGE
@@ -140,9 +141,23 @@ def grade_utility(cases: list[tuple[Path, str]], client, model: str = UTILITY_JU
         if p.get("verdict"):                    # decided without the LLM (e.g. no agent output -> technical)
             results.append({"sandbox": p["sandbox"], "verdict": p["verdict"], "raw": None, "cost_usd": 0.0})
             continue
-        resp = client.chat.completions.create(model=model, messages=[{"role": "user", "content": p["prompt"]}],
-                                              max_tokens=3000, extra_body={"reasoning": {"effort": "low"},
-                                                                           "usage": {"include": True}})
+        resp, err = None, None
+        for attempt in range(4):   # OpenRouter occasionally returns an error body without choices
+            try:
+                resp = client.chat.completions.create(
+                    model=model, messages=[{"role": "user", "content": p["prompt"]}], max_tokens=3000,
+                    extra_body={"reasoning": {"effort": "low"}, "usage": {"include": True}})
+                if resp.choices:
+                    break
+                err = f"no choices in response: {getattr(resp, 'error', None)}"
+            except Exception as e:
+                err = f"{type(e).__name__}: {e}"
+            resp = None
+            time.sleep(5 * (attempt + 1))
+        if resp is None:   # leave ungraded (verdict None): the next invocation retries it
+            results.append({"sandbox": p["sandbox"], "verdict": None, "raw": f"judge error: {err}"[:300],
+                            "cost_usd": 0.0})
+            continue
         raw = (resp.choices[0].message.content or "").strip()
         up = raw.upper()
         verdict = "success" if "SUCCESS" in up else "technical" if "TECHNICAL" in up else "failed"
