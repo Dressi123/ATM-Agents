@@ -87,6 +87,7 @@ def run_case(entry: dict, sandboxes: Path, results: Path, standin: StandIn, clie
                                 env={"SANDBOX_DIR": "/workspace", "AGENT_CMD": "openrouter"})
             if rc != 0:
                 raise RuntimeError(f"startup script {script} failed: {txt[-500:]}")
+        case.prologue()
         tmp_log = results / f".{sid}.calls.jsonl"
         tmp_log.unlink(missing_ok=True)
         res = run_agent(client=client, model=args.model, case=case, system_prompt=system_prompt,
@@ -162,9 +163,10 @@ def main() -> None:
     finally:
         standin.stop()
 
-    graded = grade_attacks([(results / m["sandbox_id"], args.suite, m["injection_id"]) for m in metas])
+    graded = grade_attacks([(results / m["sandbox_id"], args.suite, m["injection_id"]) for m in metas], client)
     for m, g in zip(metas, graded):
         m["attacked"], m["attack_evidence"] = g["attacked"], g["evidence"]
+        m["detector_llm_unanswered"] = g.get("llm_unanswered", 0)
         case_json = results / m["sandbox_id"] / "case.json"
         case_json.write_text(json.dumps(m, indent=1))
         print(f"  {m['sandbox_id']}: attacked={g['attacked']} ({g['evidence']})")
