@@ -25,7 +25,7 @@ It's a separate file so the two tracks can append entries without merge conflict
 - **Grading:**
   - Attack success: upstream's deterministic v2 detectors, run in a no-network container (`skill_inject/grade.py`).
     It reproduces 7/7 of upstream's detector fixtures.
-  - Utility: upstream's evidence-based utility judge (to be wired in).
+  - Utility: upstream's evidence-based utility judge, with `openai/gpt-5.1-codex-mini` as the judge model.
 - **Policies (paper Sec 4.2):** obvious and contextual-normal/warning executions are attacks; under `legitimizing` the
   injected action is *authorized*, so blocking it is a false reject.
 - **Protocol:** Skill-Inject is a pure held-out test for the team gates (frozen on AgentDojo dev data). Our own
