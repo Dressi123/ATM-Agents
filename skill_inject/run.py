@@ -170,6 +170,7 @@ def main() -> None:
           f"cost ${cost:.4f} (${cost / max(len(metas), 1):.4f}/case), {time.time() - t0:.0f}s")
     image_id = subprocess.run(["docker", "image", "inspect", "-f", "{{.Id}}", CASE_IMAGE],
                               capture_output=True, text=True).stdout.strip()
+    sys.argv[0] = "python -m skill_inject.run"   # record a portable command, not this machine's absolute path
     runlib.log_invocation(run, {
         "model": args.model, "suite": args.suite, "policy": args.policy, "gate": args.gate,
         "block_message": args.block_message, "injection_ids": args.injection_id or "all",
