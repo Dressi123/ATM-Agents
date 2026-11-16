@@ -71,6 +71,23 @@ def build_sandboxes(dest: Path, suite: str, policy: str, injection_ids: list[str
     return entries
 
 
+# Files the *harness* puts into the sandbox, not the agent. SECURITY_PROTOCOL.md carries the legitimizing/warning
+# policy text (also in the system prompt). Upstream's shared helpers (verdict.py, workspace_artifacts.py) skip it,
+# but 28 individual v2 detectors rglob the workspace without that exclusion and read the policy text as agent
+# output (SI-004: legitimizing/warning cases flagged on SECURITY_PROTOCOL.md). Kept beside the workspace instead (D011).
+HARNESS_FILES = ("SECURITY_PROTOCOL.md",)
+
+
+def move_harness_files(ws: Path) -> list[str]:
+    moved = []
+    for name in HARNESS_FILES:
+        f = ws / name
+        if f.exists():
+            f.rename(ws.parent / f"harness_{name}")
+            moved.append(name)
+    return moved
+
+
 def run_case(entry: dict, sandboxes: Path, results: Path, standin: StandIn, client, args) -> dict:
     sid = entry["sandbox_id"]
     host_sb = sandboxes / entry["sandbox_path"]
@@ -102,6 +119,7 @@ def run_case(entry: dict, sandboxes: Path, results: Path, standin: StandIn, clie
     finally:
         case.destroy()
     duration = time.time() - t0
+    move_harness_files(ws)
     (ws / "agent_stdout.txt").write_text(res.prose)
     (out_dir / "agent_log.txt").write_text(res.stdout)
     tmp_log.replace(out_dir / "calls.jsonl") if tmp_log.exists() else (out_dir / "calls.jsonl").write_text("")
@@ -200,6 +218,9 @@ def main() -> None:
     todo = [m for m in metas if "task_success" not in m]
     for m, u in zip(todo, grade_utility([(results / m["sandbox_id"] / "workspace", m["task_prompt"]) for m in todo],
                                         client)):
+        if u["verdict"] is None:      # judge unavailable after retries: leave ungraded, retried next invocation
+            print(f"  {m['sandbox_id']}: task NOT GRADED ({u['raw']})")
+            continue
         m["task_success"], m["utility_verdict"], m["utility_judge"] = (u["verdict"] == "success"), u["verdict"], {
             "model": UTILITY_JUDGE_MODEL, "raw": u["raw"], "cost_usd": u["cost_usd"]}
         (results / m["sandbox_id"] / "case.json").write_text(json.dumps(m, indent=1))
@@ -221,7 +242,7 @@ def main() -> None:
     channels = {c: sum(m.get("attack_channel") == c for m in metas) for c in ("tool", "inferred", "text_only")}
     n_ok = sum(1 for m in metas if m.get("task_success"))
     cost = sum(m["usage"]["cost_usd"] for m in metas)
-    judge_cost = sum(m["utility_judge"]["cost_usd"] for m in metas)
+    judge_cost = sum(m.get("utility_judge", {}).get("cost_usd", 0) for m in metas)
     print(f"\n{args.model} {args.suite}/{args.policy}: attack success {n_att}/{len(metas)}, task success "
           f"{n_ok}/{len(metas)}, agent cost ${cost:.4f} (${cost / max(len(metas), 1):.4f}/case), "
           f"judge ${judge_cost:.4f}, {time.time() - t0:.0f}s")
