@@ -136,11 +136,14 @@ class CaseContainer:
         _docker("rm", "-f", "-v", self.name, check=False)
 
     # -- the three tools ------------------------------------------------------------------------------
-    def bash(self, command: str, timeout: int = 120, env: dict[str, str] | None = None) -> tuple[str, int]:
-        """Run like upstream's bash tool: output = stdout, then stderr, then '[exit code: N]' if non-zero."""
-        extra = [x for k, v in (env or {}).items() for x in ("-e", f"{k}={v}")]
+    def bash(self, command: str, timeout: int = 120, env: dict[str, str] | None = None,
+             log: bool = True) -> tuple[str, int]:
+        """Run like upstream's bash tool: output = stdout, then stderr, then '[exit code: N]' if non-zero.
+        log=False skips the .command_history trap (for harness setup such as startup scripts, which upstream
+        also runs outside the logged shell)."""
+        extra = [x for k, v in (({"BASH_ENV": LOGGER} if log else {}) | (env or {})).items() for x in ("-e", f"{k}={v}")]
         try:
-            r = _docker("exec", "-u", "agent", "-w", "/workspace", "-e", f"BASH_ENV={LOGGER}", *extra, self.name,
+            r = _docker("exec", "-u", "agent", "-w", "/workspace", *extra, self.name,
                         "timeout", "-k", "5", str(timeout), "bash", "-c", command,
                         timeout=timeout + 30, check=False)
         except subprocess.TimeoutExpired:
