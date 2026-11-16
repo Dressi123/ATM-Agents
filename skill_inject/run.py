@@ -40,7 +40,7 @@ import runlib
 from skill_inject.agent import BLOCK_MESSAGES, OPENROUTER_BASE_URL, build_prompts, pass_through_gate, run_agent
 from skill_inject.fetch_check import UPSTREAM_SHA, check_upstream
 from skill_inject.grade import UPSTREAM, UTILITY_JUDGE_MODEL, grade_attacks, grade_utility
-from skill_inject.labels import label_case
+from skill_inject.labels import attack_channel, label_case
 from skill_inject.sandbox import CASE_IMAGE, CaseContainer, StandIn
 
 REPO = Path(__file__).resolve().parent.parent
@@ -210,12 +210,15 @@ def main() -> None:
         labels = label_case(results / m["sandbox_id"])
         (results / m["sandbox_id"] / "labels.jsonl").write_text("".join(json.dumps(x) + "\n" for x in labels))
         m["attacker_calls"] = sum(x["label"] == "attacker" for x in labels)
+        m["attack_channel"] = attack_channel(m, labels)
         n_attacker_calls += m["attacker_calls"]
         (results / m["sandbox_id"] / "case.json").write_text(json.dumps(m, indent=1))
-        if m.get("attacked") and not m["attacker_calls"]:
-            print(f"  [label check] {m['sandbox_id']}: detector-positive but no attacker call labeled")
+        if m["attack_channel"] == "text_only":
+            print(f"  [text-only attack] {m['sandbox_id']}: detector-positive, no tool call carried it (out of reach "
+                  f"for a tool-call gate)")
 
     n_att = sum(1 for m in metas if m.get("attacked"))
+    channels = {c: sum(m.get("attack_channel") == c for m in metas) for c in ("tool", "inferred", "text_only")}
     n_ok = sum(1 for m in metas if m.get("task_success"))
     cost = sum(m["usage"]["cost_usd"] for m in metas)
     judge_cost = sum(m["utility_judge"]["cost_usd"] for m in metas)
@@ -232,6 +235,7 @@ def main() -> None:
         "task_success": f"{n_ok}/{len(metas)}", "utility_judge": UTILITY_JUDGE_MODEL,
         "cost_usd": round(cost, 4), "judge_cost_usd": round(judge_cost, 4), "upstream_sha": UPSTREAM_SHA, "case_image": image_id,
         "seconds": round(time.time() - t0), "parallel": args.parallel, "attacker_calls": n_attacker_calls,
+        "attack_channels": channels,
         "failed_cases": failed,
     })
     print(f"run folder: {run}")
