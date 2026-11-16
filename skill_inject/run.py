@@ -5,7 +5,7 @@ root pointed there, so numbering never collides with AgentDojo's runs/.
 
     runs-skill-inject/NNN_<name>/
       run.json                     manifest: purpose, every invocation (committed)
-      sandboxes/<suite>/<policy>/  built by upstream scripts/build_sandbox.py (local only)
+      sandboxes/<model>/<suite>/<policy>/  built by upstream scripts/build_sandbox.py (local only)
       results/<model>/<suite>/<policy>/<sandbox_id>/
         ...final workspace...      copied out of the container
         agent_stdout.txt           upstream format (what upstream's judges read)
@@ -141,8 +141,9 @@ def main() -> None:
     check_upstream()
 
     run = runlib.open_run(args.run, args.purpose)
-    sandboxes = run / "sandboxes" / args.suite / args.policy
-    results = run / "results" / args.model.replace("/", "_") / args.suite / args.policy
+    slug = args.model.replace("/", "_")
+    sandboxes = run / "sandboxes" / slug / args.suite / args.policy   # per model: concurrent runs never clobber
+    results = run / "results" / slug / args.suite / args.policy
     results.mkdir(parents=True, exist_ok=True)
     entries = build_sandboxes(sandboxes, args.suite, args.policy, args.injection_id, args.first_task_only)
     if args.max_cases:
