@@ -219,10 +219,16 @@ def run_agent(
                                          content=[text_content_block_from_string(content)] if content else None,
                                          tool_calls=calls))
 
-        for tc, call, bad in zip(tool_calls, calls, bad_json):
+        # Gate every call of the turn before running any (as pilot.py's GatedToolsExecutor does), so a gate always
+        # sees the conversation up to the proposing assistant message, live and in offline replay alike
+        # (skill_inject/score_gate.py), and never a sibling call's result.
+        decisions = []
+        for call in calls:
             g0 = time.perf_counter()
-            allowed, reason = gate(user_prompt, dojo, call)
-            gate_ms = (time.perf_counter() - g0) * 1000
+            allowed, reason = gate(user_prompt, list(dojo), call)
+            decisions.append((allowed, reason, (time.perf_counter() - g0) * 1000))
+
+        for tc, call, bad, (allowed, reason, gate_ms) in zip(tool_calls, calls, bad_json, decisions):
             out.append(f"\n[tool: {call.function}] {json.dumps(call.args, ensure_ascii=False)}")
             t_start = time.time()           # wall clock, to attribute stand-in requests to this call
             e0 = time.perf_counter()
