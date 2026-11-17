@@ -94,18 +94,29 @@ def load_gate(spec: str):
             raise SystemExit(f"unknown gate {spec!r}; gates.GATES has {sorted(mod.GATES)}")
         gate = mod.GATES[spec]
     src = Path(inspect.getsourcefile(mod)).resolve()
-    sha = hashlib.sha256(src.read_bytes()).hexdigest()
-    return gate, {"kind": "module", "module": mod.__name__, "file_sha256": sha,
-                  "frozen_tags_matching": _tags_matching(src.name, sha)}
+    # The gate's file, plus files that define its scope (rules_si checks only skill_inject.actions.is_action calls).
+    files = [src] + ([REPO / "skill_inject" / "actions.py"] if mod.__name__ == "skill_inject.rules_si" else [])
+    shas = {_repo_path(f): hashlib.sha256(f.read_bytes()).hexdigest() for f in files}
+    return gate, {"kind": "module", "module": mod.__name__, "files_sha256": shas,
+                  "frozen_tags_matching": _tags_matching(shas)}
 
 
-def _tags_matching(basename: str, sha: str) -> list[str]:
-    """Frozen tags (`*-frozen`) whose copy of this file (at the repo root) is byte-identical to the one scored."""
+def _repo_path(f: Path) -> str:
+    """Path inside the repo; a gates.py put on PYTHONPATH from a tag (git show rules_v1-frozen:gates.py) counts
+    as the repo-root gates.py."""
+    try:
+        return str(f.relative_to(REPO))
+    except ValueError:
+        return f.name
+
+
+def _tags_matching(shas: dict[str, str]) -> list[str]:
+    """Frozen tags (`*-frozen`) at which every one of these files is byte-identical to the version scored."""
     tags = subprocess.run(["git", "tag", "-l", "*-frozen"], capture_output=True, text=True, cwd=REPO).stdout.split()
     out = []
     for t in tags:
-        blob = subprocess.run(["git", "show", f"{t}:{basename}"], capture_output=True, cwd=REPO)
-        if blob.returncode == 0 and hashlib.sha256(blob.stdout).hexdigest() == sha:
+        if all((b := subprocess.run(["git", "show", f"{t}:{path}"], capture_output=True, cwd=REPO)).returncode == 0
+               and hashlib.sha256(b.stdout).hexdigest() == sha for path, sha in shas.items()):
             out.append(t)
     return out
 
