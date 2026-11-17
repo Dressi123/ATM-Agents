@@ -468,7 +468,7 @@ stopped: gpt-4.1-mini 2/9, qwen3 3/15. Latency: median 0.001 ms, p99 2.7 ms.
 - **Rules are cheap and precise here:** 0.3% of ok actions blocked, microseconds per call. They aren't a
   coverage answer for this channel.
 - **Porting cost:** rules_v1's coverage on this channel went 0 → 21% of contextual tool attacks after writing one
-  module of shell/file vocabulary (5 rules, ~200 lines). Two of its three principles carried over; two rules are new.
+  module of shell/file vocabulary (5 rules, ~210 lines of code without the self-test). Two of its three principles carried over; two rules are new.
 - For the judge and Jev: the room left is the 19 tool misses and the 26 inferred. Most need reading the *content*
   or *intent* of a write or a script.
 - Test set use: contextual has now been used **once** for rules_si (rules_v1 was scored on it in SI-005).
