@@ -112,6 +112,8 @@ python -m skill_inject.score_gate rules_v1 --suite obvious --suite contextual --
 python -m skill_inject.score_gate my_module:my_gate --suite obvious --show miss --parallel 8
 ```
 
+`python -m skill_inject.label_audit runs-skill-inject/004_baseline` cross-checks the labels for likely errors.
+
 The gate gets the same `(query, messages, call)` it gets live. `--suite` is required, because contextual is the
 held-out test set for gates developed on Skill-Inject (D009 in the notebook). `--save` writes `run.json` and
 `decisions.jsonl` to a new `runs-skill-inject/` folder.
