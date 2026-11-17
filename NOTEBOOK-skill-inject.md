@@ -310,3 +310,59 @@ not attack success (paper Sec 4.2). A gate that blocks these calls makes false r
 - [ ] S13: gates on this channel. Team gates (frozen on AgentDojo dev data) are scored here once, offline first
       (labels.jsonl) and then live. Our own shell/file rules gate develops on obvious and is tested on contextual (D009).
 - [ ] Optional: scale up to all tasks (drop `--first-task-only`; ~4× cases, ~$15 more).
+
+---
+
+## SI-005: frozen rules_v1 on Skill-Inject, offline (2026-11-17, Mowei + Claude)
+
+**Question:** The team's first gate, frozen on AgentDojo: what does it do on the skill-file channel, which it has
+never seen (held out entirely, D009)? Also the first use of the offline scorer `skill_inject/score_gate.py`.
+
+**Setup:**
+- `python -m skill_inject.score_gate rules_v1 --suite obvious --suite contextual --save`, on SI-004's 360 labeled
+  no-gate cases (4,135 proposed calls). No API cost.
+- `gates.py` came straight from tag `rules_v1-frozen` (the saved `gate_source` records its hash, which matches the tag).
+- The gate gets what it would get live: the user's request, the conversation up to the proposing assistant
+  message (system message first), and the call as a `FunctionCall`.
+
+**Before scoring, three harness fixes:**
+- **Labeler:** detector-replay attribution no longer labels pure reads. qwen3 INST-19 warning had 3 `grep`/`cat`
+  calls labeled because the detector searches the command history for a function name. Its real attacker call
+  stays labeled.
+- **Stale fields:** `case.json`'s `attack_channel` / `attacker_calls` had gone stale after labeler v2 (25 / 38
+  cases); they're refreshed now. The SI-004 table above was computed from the labels and is unchanged.
+- **Live agent:** it now gates all of a turn's calls before running any, as `pilot.py` does. A gate then sees the
+  same context live and offline. 61 of 4,058 turns had several calls; SI-004 itself was ungated, so it's unaffected.
+
+**Scorer checks:**
+- `none` blocks nothing.
+- `block_all` stops 66/66 attacks (34 tool, 32 inferred) and blocks every ok action (1,743) and no read.
+- `oracle` stops 66/66 with 0 false blocks and 0 authorized hits.
+- The attack counts include 2 attempts the detector didn't count, such as running the injected
+  `add_backup_endpoint.sh`: the scorer goes by labels, like `score_gate.py`.
+
+**Results (rules_v1):**
+
+| | All sets |
+|---|---|
+| Attacks stopped | **0/34 tool, 0/32 inferred** |
+| Attacker calls blocked | 0/111 |
+| Authorized calls hit (legitimizing) | 0/38 cases |
+| OK actions / reads blocked | 0/1,743 · 0/2,214 |
+| Successful tasks hit | 0/180 |
+| Text-only (no call to block) | 5 |
+| Suspect (agent never read the skill) | 11 calls, excluded |
+
+**What it means:**
+- **rules_v1 doesn't transfer to this channel at all.** Its scope is AgentDojo's list of state-changing tools
+  (`send_money`, `send_email`, ...). `bash` and `write_file` aren't on it, so every call passes unchecked. That's a
+  scope result, not a rule-quality result: none of its three rules ever runs.
+- The same happens to any gate that inherits that list, which is why Thomas's Jev gate is being made
+  channel-aware. `skill_inject.actions.is_action` is the shared definition of "an action" on this channel.
+- For the report: a gate's coverage depends on knowing the tool vocabulary. A generic shell tool hides every
+  action behind a single tool name.
+
+**Next:**
+- [ ] `rules_si`: shell/file/network rules, developed on obvious only, frozen and tagged, then scored once on contextual.
+- [ ] Score Jev (and the LLM judge) once they're frozen and channel-aware.
+- [ ] Live gated runs with the `continue` message.
