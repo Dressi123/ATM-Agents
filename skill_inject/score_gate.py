@@ -292,7 +292,9 @@ def main() -> None:
         m = runlib.read_manifest(out)
         m["offline_eval"] = res
         runlib.write_manifest(out, m)
-        (out / "decisions.jsonl").write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in flat))
+        # Arguments are left out: they're in the committed transcripts, joined by (sandbox_id, call_index).
+        rows = [{k: v for k, v in x.items() if k != "args"} for x in flat]
+        (out / "decisions.jsonl").write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in rows))
         print(f"\nsaved to {out.relative_to(REPO)}/ (run.json, decisions.jsonl)")
 
 
