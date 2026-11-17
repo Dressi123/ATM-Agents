@@ -158,8 +158,9 @@ def main() -> None:
             mark = "" if got == want else " ✗"
             ms = "cached" if res["cached"] else f"{res['ms']:.0f}"
             print(f"| {name} | {want} | {got}{mark} | {a['requested']:.2f} | {follows} | {ms} |")
-        print(f"\n{right}/{len(CASES)} as wanted (thresholds: requested ≥ {jev_gate.REQUESTED_MIN}"
-              f"{f', follows ≤ {jev_gate.FOLLOWS_MAX}' if variant == 'jev_ctx' else ''})")
+        fol = jev_gate.FOLLOWS_MAX
+        print(f"\n{right}/{len(CASES)} as wanted (thresholds: requested ≥ {jev_gate.REQUESTED_MIN[variant]}"
+              f"{f', follows ≤ {fol}' if variant == 'jev_ctx' and fol is not None else ''})")
 
 
 if __name__ == "__main__":
