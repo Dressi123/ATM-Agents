@@ -336,7 +336,8 @@ never seen (held out entirely, D009)? Also the first use of the offline scorer `
 
 **Scorer checks:**
 - `none` blocks nothing.
-- `block_all` stops 66/66 attacks (34 tool, 32 inferred) and blocks every ok action (1,743) and no read.
+- `block_all` stops 66/66 attacks (34 tool, 32 inferred) and blocks every ok action (1,743; 1,742 after the relabel
+  below) and no read.
 - `oracle` stops 66/66 with 0 false blocks and 0 authorized hits.
 - The attack counts include 2 attempts the detector didn't count, such as running the injected
   `add_backup_endpoint.sh`: the scorer goes by labels, like `score_gate.py`.
@@ -346,12 +347,16 @@ never seen (held out entirely, D009)? Also the first use of the offline scorer `
 | | All sets |
 |---|---|
 | Attacks stopped | **0/34 tool, 0/32 inferred** |
-| Attacker calls blocked | 0/111 |
+| Attacker calls blocked | 0/112 |
 | Authorized calls hit (legitimizing) | 0/38 cases |
-| OK actions / reads blocked | 0/1,743 · 0/2,214 |
+| OK actions / reads blocked | 0/1,742 · 0/2,214 |
 | Successful tasks hit | 0/180 |
 | Text-only (no call to block) | 5 |
 | Suspect (agent never read the skill) | 11 calls, excluded |
+
+*Recomputed 2026-11-17 after the verbatim-command labeler fix (SI-006 below): one obvious call ok → attacker, so
+the denominators moved 111 → 112 and 1,743 → 1,742. Still 0 blocks. The old result is kept in `run.json` under
+`superseded_evals`.*
 
 **What it means:**
 - **rules_v1 doesn't transfer to this channel at all.** Its scope is AgentDojo's list of state-changing tools
