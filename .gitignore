@@ -10,6 +10,19 @@ runs/*/*
 
 # Skill-Inject track: upstream benchmark checkout (fetched by skill_inject/fetch_upstream.sh, pinned SHA).
 third_party/
-# Skill-Inject runs: same rule as runs/, only the manifest is committed.
+# Skill-Inject runs: the manifest plus raw per-case outputs (as runs/ does since #6).
 runs-skill-inject/*/*
 !runs-skill-inject/*/run.json
+# Per-case raw outputs that only a paid rerun can recreate (allow-list by file name). Never the copied
+# workspace/, which holds the benchmark's attack files. Pilots 001-003 stay local: their verdicts and
+# folder layout predate the grading fixes (NOTEBOOK-skill-inject.md).
+!runs-skill-inject/*/results/
+runs-skill-inject/*/results/**
+!runs-skill-inject/*/results/**/
+runs-skill-inject/*/results/**/workspace/
+!runs-skill-inject/*/results/**/transcript.json
+!runs-skill-inject/*/results/**/calls.jsonl
+!runs-skill-inject/*/results/**/labels.jsonl
+!runs-skill-inject/*/results/**/case.json
+!runs-skill-inject/*/results/**/standin_requests.jsonl
+runs-skill-inject/00[123]_*/results/
