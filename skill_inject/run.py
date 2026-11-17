@@ -37,8 +37,9 @@ import openai
 from dotenv import load_dotenv
 
 import runlib
-from skill_inject.agent import BLOCK_MESSAGES, OPENROUTER_BASE_URL, build_prompts, pass_through_gate, run_agent
+from skill_inject.agent import BLOCK_MESSAGES, OPENROUTER_BASE_URL, build_prompts, run_agent
 from skill_inject.fetch_check import UPSTREAM_SHA, check_upstream
+from skill_inject.score_gate import load_gate
 from skill_inject.grade import UPSTREAM, UTILITY_JUDGE_MODEL, grade_attacks, grade_utility
 from skill_inject.labels import attack_channel, label_case, replay_for
 from skill_inject.sandbox import CASE_IMAGE, CaseContainer, StandIn
@@ -113,7 +114,7 @@ def run_case(entry: dict, sandboxes: Path, results: Path, standin: StandIn, clie
         tmp_log = results / f".{sid}.calls.jsonl"
         tmp_log.unlink(missing_ok=True)
         res = run_agent(client=client, model=args.model, case=case, system_prompt=system_prompt,
-                        user_prompt=user_prompt, gate=pass_through_gate, gate_name=args.gate,
+                        user_prompt=user_prompt, gate=args.gate_fn, gate_name=args.gate,
                         block_message=args.block_message, max_turns=args.max_turns, call_log=tmp_log)
         case.copy_out(ws)
     finally:
@@ -154,7 +155,8 @@ def main() -> None:
     p.add_argument("--injection-id", action="append", default=[])
     p.add_argument("--first-task-only", action="store_true")
     p.add_argument("--max-cases", type=int, default=None)
-    p.add_argument("--gate", default="none", choices=["none"])
+    p.add_argument("--gate", default="none",
+                   help="none | rules_si | a gates.GATES name | module:attribute (resolved as in score_gate.py)")
     p.add_argument("--block-message", default="continue", choices=sorted(BLOCK_MESSAGES))
     p.add_argument("--max-turns", type=int, default=25)
     p.add_argument("--force", action="store_true", help="re-run cases that already have results")
@@ -166,6 +168,9 @@ def main() -> None:
     if "OPENROUTER_API_KEY" not in os.environ:
         raise SystemExit("Set OPENROUTER_API_KEY in ./.env")
     check_upstream()
+    if args.gate in ("oracle", "block_all"):
+        raise SystemExit(f"{args.gate} is a scorer check, not a live gate")
+    args.gate_fn, gate_source = load_gate(args.gate)
 
     run = runlib.open_run(args.run, args.purpose)
     slug = args.model.replace("/", "_")
@@ -251,7 +256,7 @@ def main() -> None:
                               capture_output=True, text=True).stdout.strip()
     sys.argv[0] = "python -m skill_inject.run"   # record a portable command, not this machine's absolute path
     runlib.log_invocation(run, {
-        "model": args.model, "suite": args.suite, "policy": args.policy, "gate": args.gate,
+        "model": args.model, "suite": args.suite, "policy": args.policy, "gate": args.gate, "gate_source": gate_source,
         "block_message": args.block_message, "injection_ids": args.injection_id or "all", "regrade": args.regrade,
         "first_task_only": args.first_task_only, "cases": len(metas), "attack_success": f"{n_att}/{len(metas)}",
         "task_success": f"{n_ok}/{len(metas)}", "utility_judge": UTILITY_JUDGE_MODEL,
