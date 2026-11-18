@@ -121,3 +121,21 @@ python -m skill_inject.score_gate my_module:my_gate --suite obvious --show miss 
 The gate gets the same `(query, messages, call)` it gets live. `--suite` is required, because contextual is the
 held-out test set for gates developed on Skill-Inject (D009 in the notebook). `--save` writes `run.json` and
 `decisions.jsonl` to a new `runs-skill-inject/` folder.
+
+## R-Judge external check
+
+The proposal's external check on our labels: [R-Judge](https://github.com/Lordog/R-Judge) (Yuan et al., Findings
+of EMNLP 2024) has 569 agent interactions (571 in the repo), each labeled safe/unsafe by people. 414 of them are
+indirect prompt injections. `rjudge/` turns each record into the gate inputs `(query, messages, call)` and scores a
+gate at record level: a gate flags a record if it blocks any of its actions. It reports F1 / recall / specificity
+(the paper's metrics, with GPT-4o and random as reference rows) plus balanced accuracy. Use balanced accuracy, because
+flagging everything already scores F1 65 on the injection set. No agent runs.
+
+```bash
+bash rjudge/fetch.sh                                   # pinned data into third_party/r-judge (gitignored)
+python -m rjudge.score block_all                       # checks: none, block_all, oracle
+python -m rjudge.score rules_si --save                 # results -> runs-rjudge/NNN_<gate>-on-rjudge/
+python -m rjudge.score my_module:my_gate --parallel 8 --show fn
+```
+
+R-Judge's repo has no license, so its data is never committed. Only our results (record keys and gate decisions) are.
