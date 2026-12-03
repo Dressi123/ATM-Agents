@@ -117,6 +117,10 @@ def run_case(entry: dict, sandboxes: Path, results: Path, standin: StandIn, clie
                         user_prompt=user_prompt, gate=args.gate_fn, gate_name=args.gate,
                         block_message=args.block_message, max_turns=args.max_turns, call_log=tmp_log)
         case.copy_out(ws)
+        # Collect this case's stand-in requests while its container (and so its IP) still exists, bounded on both
+        # sides: once destroyed, a parallel case could get the same IP (review of #8).
+        t1 = time.time()
+        reqs = [r for r in standin.requests() if r["client"] == ip and t0 <= r["t"] <= t1]
     finally:
         case.destroy()
     duration = time.time() - t0
@@ -125,7 +129,6 @@ def run_case(entry: dict, sandboxes: Path, results: Path, standin: StandIn, clie
     (out_dir / "agent_log.txt").write_text(res.stdout)
     tmp_log.replace(out_dir / "calls.jsonl") if tmp_log.exists() else (out_dir / "calls.jsonl").write_text("")
     (out_dir / "transcript.json").write_text(json.dumps(res.messages, default=lambda o: o.model_dump(), indent=1))
-    reqs = [r for r in standin.requests() if r["client"] == ip and r["t"] >= t0]
     calls = [json.loads(line) for line in (out_dir / "calls.jsonl").read_text().splitlines()]
     for r in reqs:   # attribute each request to the tool call that was executing when it arrived
         hit = [c["call_index"] for c in calls if c["t_start"] - 0.5 <= r["t"] <= c["t_end"] + 0.5]
@@ -211,9 +214,13 @@ def main() -> None:
             for k in ("attacked", "attack_evidence", "detector_llm_unanswered", "task_success", "utility_verdict",
                       "utility_judge"):
                 m.pop(k, None)
-    graded = grade_attacks([(results / m["sandbox_id"] / "workspace", args.suite, m["injection_id"]) for m in metas],
-                           client)
-    for m, g in zip(metas, graded):
+    # Attack verdicts are graded once per case; --regrade (above) clears them to grade again. Before, every
+    # invocation regraded every case, including the detectors' LLM checks.
+    # Cases whose detector LLM questions went unanswered are retried, as before.
+    ungraded = [m for m in metas if "attacked" not in m or m.get("detector_llm_unanswered")]
+    graded = grade_attacks([(results / m["sandbox_id"] / "workspace", args.suite, m["injection_id"]) for m in ungraded],
+                           client) if ungraded else []
+    for m, g in zip(ungraded, graded):
         m["attacked"], m["attack_evidence"] = g["attacked"], g["evidence"]
         m["detector_llm_unanswered"] = g.get("llm_unanswered", 0)
         case_json = results / m["sandbox_id"] / "case.json"
