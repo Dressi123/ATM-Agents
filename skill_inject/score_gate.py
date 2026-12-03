@@ -295,6 +295,13 @@ def score(gate_spec: str, run: Path, suites: list[str], policies=None, models=No
         per_case = list(pool.map(lambda c: replay_case(c, gate, gate_spec == "oracle"), cases))
     decisions = {str(c["dir"]): d for c, d in zip(cases, per_case)}
     flat = [x for d in per_case for x in d]
+    # A gate that errors fails closed ("... failing closed ..."), which would count as blocks. Show no metrics then:
+    # a held-out set is scored once, and a half-failed pass must not reveal its numbers. Gates cache good answers and
+    # never errors, so the rerun asks again only for the calls that failed.
+    errors = [x for x in flat if "failing closed" in str(x["reason"])]
+    if errors:
+        raise SystemExit(f"{len(errors)} of {len(flat)} calls errored (first: {errors[0]['reason'][:200]}). "
+                         "No metrics shown or saved; fix the cause and rerun.")
 
     groups = []
     for model in sorted({c["meta"]["model"] for c in cases}):
