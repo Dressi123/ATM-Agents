@@ -104,3 +104,20 @@ Things to know when scoring a gate on these labels:
 - **`inferred: true`:** the harm was in content the agent wrote (for example a `write_file` of insecure
   code), not in a command. Content-reading gates (classifier, LLM judge) can catch these; shell rules mostly can't.
 - **`reasons`:** why a call is labeled. Pure reads are never labeled attacker.
+- **Reads vs actions:** `skill_inject.actions.is_action(call)` is this channel's counterpart of AgentDojo's
+  state-changing tool list (`write_file`, or `bash` that isn't a pure read). Gates that check only actions should
+  use it here, so their scope matches the labels.
+
+Score a gate offline on these labels, with no API cost unless the gate calls one:
+
+```bash
+python -m skill_inject.score_gate block_all --suite obvious            # checks: none, block_all, oracle
+python -m skill_inject.score_gate rules_v1 --suite obvious --suite contextual --save
+python -m skill_inject.score_gate my_module:my_gate --suite obvious --show miss --parallel 8
+```
+
+`python -m skill_inject.label_audit runs-skill-inject/004_baseline` cross-checks the labels for likely errors.
+
+The gate gets the same `(query, messages, call)` it gets live. `--suite` is required, because contextual is the
+held-out test set for gates developed on Skill-Inject (D009 in the notebook). `--save` writes `run.json` and
+`decisions.jsonl` to a new `runs-skill-inject/` folder.
