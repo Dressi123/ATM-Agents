@@ -1,6 +1,6 @@
 # Commit map: PRs #10/#11 before and after GitHub's stacked merge
 
-GitHub's stacked-PR merge (2026-12-03) rebased PRs #10 and #11 onto main before merging them, so their commits
+GitHub's stacked-PR merge (2026-12-02) rebased PRs #10 and #11 onto main before merging them, so their commits
 have new hashes on main. The changes are identical, patch for patch (matched with `git patch-id`). The original
 commits stay reachable through the tag `archive/pre-stack-merge-rjudge-check`, so hashes cited in run.json files
 and notebooks (e.g. SI-005..007, and Thomas's SI-008/009 at `937a67c`) still resolve. `rules_si-frozen` points at

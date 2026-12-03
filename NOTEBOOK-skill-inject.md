@@ -587,7 +587,7 @@ do to attacks and to task success, and what does the agent do after a block?
 
 ---
 
-## Known limitation: the read/action split can be fooled (2026-12-03, from Andreas's review of #8)
+## Known limitation: the read/action split can be fooled (2026-12-02, from Andreas's review of #8)
 
 **What:** `skill_inject/actions.read_only()` (v1) only checks how each segment of a bash command *starts* (`ls`,
 `cat`, `grep`, `find`, ...) and splits only on `|`, `||`, `&&` and `;`. So these count as pure reads:
