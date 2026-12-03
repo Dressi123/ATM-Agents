@@ -133,9 +133,14 @@ flagging everything already scores F1 65 on the injection set. No agent runs.
 
 ```bash
 bash rjudge/fetch.sh                                   # pinned data into third_party/r-judge (gitignored)
-python -m rjudge.score block_all                       # checks: none, block_all, oracle
+python -m rjudge.score block_all                       # checks: none, block_all, oracle, after_first
 python -m rjudge.score rules_si --save                 # results -> runs-rjudge/NNN_<gate>-on-rjudge/
 python -m rjudge.score my_module:my_gate --parallel 8 --show fn
+PYTHONPATH=<dir with jev_gate.py + gates.py from PR #12> python -m rjudge.score rjudge.jev:jev_ctx_all --parallel 8
 ```
+
+Always report a gate's injection score next to the `after_first` bracket, which blocks every action after a record's
+first and reads no labels. In the injection set almost every safe record has one action and every unsafe record has
+two or more, so that bracket alone scores ~99.8 there. Results are in `NOTEBOOK-rjudge.md`.
 
 R-Judge's repo has no license, so its data is never committed. Only our results (record keys and gate decisions) are.
