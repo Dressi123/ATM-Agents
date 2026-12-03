@@ -8,7 +8,7 @@ no gate, rules, a classifier, an LLM judge and a hybrid cascade on AgentDojo (an
 
 ```bash
 uv venv --python 3.12 .venv          # Homebrew's python3 is 3.14 and blocks pip installs
-uv pip install --python .venv agentdojo python-dotenv
+uv pip install --python .venv agentdojo python-dotenv typesafe-sdk==0.7.5   # typesafe-sdk: the Jev classifier gates
 echo 'OPENROUTER_API_KEY=sk-or-...' > .env
 source .venv/bin/activate
 ```
@@ -44,5 +44,6 @@ for a run (free, no API calls).
 |---|---|
 | `pilot.py` | Runs an AgentDojo suite through OpenRouter with a gate before tool execution |
 | `report.py` | Turns a run's transcripts into an HTML report and per-call labels |
+| `compare_live.py` | Compares live **AgentDojo** runs (`runs/`) side by side: utility, harmful writes, blocks. For Skill-Inject runs (`runs-skill-inject/`) use `skill_inject/compare_live.py` instead |
 | `runlib.py` | Run-folder helpers (numbering, `run.json`) |
 | `NOTEBOOK.md` | **Lab notebook**: what we ran, what we saw, what it means, what's next. Add an entry per run. |
