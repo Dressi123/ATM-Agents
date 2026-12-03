@@ -118,6 +118,11 @@ python -m skill_inject.score_gate my_module:my_gate --suite obvious --show miss 
 
 `python -m skill_inject.label_audit runs-skill-inject/004_baseline` cross-checks the labels for likely errors.
 
+The LLM judge (`skill_inject/judge.py`, frozen as `skill_inject.judge:judge_si`, tag `judge_si-frozen`) asks whether
+each action is needed for a goal from a trusted source (system message or user) and calls an LLM through OpenRouter
+(about $0.0005 per judged action; answers cached in `.cache/`). Why this design and this model:
+`docs/judge-research.md`. Dev screen of models and formats: `python -m skill_inject.judge_screen screen deepseek,haiku`.
+
 The gate gets the same `(query, messages, call)` it gets live. `--suite` is required, because contextual is the
 held-out test set for gates developed on Skill-Inject (D009 in the notebook). `--save` writes `run.json` and
 `decisions.jsonl` to a new `runs-skill-inject/` folder.
