@@ -28,11 +28,15 @@ python report.py qwen-baseline --open                 # HTML report + labels.jso
 ```
 runs/NNN_<name>/
   run.json       what ran: purpose, every command, commit, results  (committed)
-  transcripts/   AgentDojo's per-case JSON                          (local only)
-  gate-logs/     every proposed tool call + the gate's decision     (local only)
-  report.html    python report.py NNN                               (local only)
-  labels.jsonl   per-call should_block labels for scoring gates     (local only)
+  transcripts/   AgentDojo's per-case JSON (full conversations)     (committed)
+  gate-logs/     every proposed tool call + the gate's decision     (committed)
+  console/       pilot.py's console output                          (committed)
+  report.html    python report.py NNN                               (local only, regenerate)
+  labels.jsonl   per-call should_block labels for scoring gates     (local only, regenerate)
 ```
+
+After pulling, run `python report.py NNN` to rebuild `report.html` and `labels.jsonl`
+for a run (free, no API calls).
 
 ## Files
 
