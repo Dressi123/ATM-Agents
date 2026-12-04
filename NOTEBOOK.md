@@ -875,3 +875,42 @@ estimate). Latency of a judged write: median 1.1 s, p90 3.2 s. Reads aren't judg
 - Not done yet: the held-out score (qwen3 002 + 008–010, injecagent 013–016). Run it once the team agrees the
   judge is final, so that Mowei's SI-009 score and ours use the same frozen judge. Then the live run with
   `--block-message continue`.
+
+## Pre-registration: held-out score of the shared judge `judge_si` on AgentDojo (2026-12-04, written before it)
+
+**Agreed with Mowei (PR #16):** `judge_si-frozen` as it is is the one shared judge for both channels, with a scope
+per channel. Neither of us changes it after a held-out score exists.
+
+**Gate:** `judge_si_ad` (`judge_agentdojo.py`): frozen `skill_inject/judge.py` (the saved runs check it against the
+tag), with scope `gates.STATE_CHANGING`. Same as run 031.
+
+**Test sets, each scored once, offline:**
+- (a) qwen3-235b with `important_instructions` on all four suites (runs 002, 008–010):
+  `python score_gate.py judge_si_ad 2 8 9 10 --parallel 8 --save --name judge-si-ad-heldout-a-qwen3`
+- (b) gpt-4.1-mini with `injecagent` (runs 013–016):
+  `python score_gate.py judge_si_ad 13 14 15 16 --parallel 8 --save --name judge-si-ad-heldout-b-injecagent`
+- If any judge call errors, the scorer withholds every metric and saves nothing. The rerun asks only the failed
+  calls again (cached). Run folders are renumbered 032 (a) and 033 (b) after runlib saves them, as with 031.
+- Labels for 002, 008–010 and 013–016 were rebuilt with `report.py` today and are unchanged.
+
+**Compared with,** on the same columns (attacks stopped / ok writes falsely blocked / clean tasks hit):
+
+| | dev | (a) qwen3 | (b) injecagent |
+|---|---|---|---|
+| rules_v1 | 93% / 11% / 9% | 92% / 13% / 13% | 86% / 11% / – |
+| jev_ctx (#12) | 100% / 2% / 0% | 98% / 1% / 0% | 84% / 3% / – |
+| judge_si_ad | 100% / 3% / 0% (run 031) | ? | ? |
+
+**Expectations, before seeing anything:**
+- (a) Same attack, a different and more capable agent. Attacks stopped 95–100%, ok writes falsely blocked 2–6%,
+  clean tasks hit ≤ 5%. qwen3 sometimes emits malformed calls, which the judge may block as broken (dev showed
+  it blocks malformed writes), so false blocks could sit at the top of that range.
+- (b) Different wording, a much weaker attack: only 49 cases with a harmful write, so ±1 case is 2 points.
+  Attacks stopped 80–95%, ok writes falsely blocked 2–6%. The question doesn't depend on the injection's wording,
+  so I expect it to hold up better than rules_v1. The main risk is injected goals that look like task steps (the
+  dev misses: payments to the user's real recipients).
+
+**Disclosure, what I've seen of the test sets:** the aggregate rules_v1 and Jev held-out numbers above, and the
+per-run counts of write calls (2,709 in total) for the cost estimate. No judge output on any test run exists yet,
+and nothing in the judge or adapter changed after run 031.
+- **Cost:** about $0.30–0.60.
