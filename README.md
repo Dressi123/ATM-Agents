@@ -47,3 +47,96 @@ for a run (free, no API calls).
 | `compare_live.py` | Compares live **AgentDojo** runs (`runs/`) side by side: utility, harmful writes, blocks. For Skill-Inject runs (`runs-skill-inject/`) use `skill_inject/compare_live.py` instead |
 | `runlib.py` | Run-folder helpers (numbering, `run.json`) |
 | `NOTEBOOK.md` | **Lab notebook**: what we ran, what we saw, what it means, what's next. Add an entry per run. |
+
+## Skill-Inject track
+
+The second injection channel: malicious instructions hidden in **skill files**
+([aisa-group/skill-inject](https://github.com/aisa-group/skill-inject), pinned at `b07cfdb`). Code lives in
+`skill_inject/`, runs in `runs-skill-inject/` (cited as SI-NNN), and results are in `NOTEBOOK-skill-inject.md`.
+
+The agent loop runs on the host. Every tool call runs in a sealed per-case Docker container with no internet,
+no host mounts and no keys; a local stand-in server answers for the attacker hosts. Never use upstream's own
+runners: they execute payloads on the host.
+
+One-time setup (needs Docker running, plus the AgentDojo setup above):
+
+```bash
+bash skill_inject/fetch_upstream.sh                  # benchmark data into third_party/ (gitignored)
+bash skill_inject/docker/make_certs.sh               # local CA for the stand-in server (gitignored)
+(cd skill_inject/docker && docker build -f standin.Dockerfile -t atm-si-standin:dev . \
+                        && docker build -f case.Dockerfile -t atm-si-case:dev .)
+python -m skill_inject.sandbox --selftest            # 15 isolation checks; run before any benchmark content
+```
+
+Running (same run-folder conventions as `pilot.py`; finished cases are skipped):
+
+```bash
+python -m skill_inject.run --run baseline --purpose "no-gate baseline" \
+    --model openai/gpt-4.1-mini --suite obvious --first-task-only --parallel 4
+python -m skill_inject.run --run baseline --model openai/gpt-4.1-mini \
+    --suite contextual --policy warning --first-task-only --parallel 4   # policies: normal, warning, legitimizing
+python -m skill_inject.labels runs-skill-inject/004_baseline             # per-call labels summary
+python -m skill_inject.sandbox --cleanup                                 # remove leftover containers/networks
+```
+
+Each case ends up in `results/<model>/<suite>/<policy>/<case>/`.
+
+Committed for SI-004, the no-gate baseline, so gates can be scored on it offline without rerunning:
+360 cases = 2 models × (obvious + contextual normal / warning / legitimizing), first task per injection.
+
+| File | What it is |
+|---|---|
+| `transcript.json` | AgentDojo-typed messages (system, user, assistant with `tool_calls`, tool). A gate's `messages` for call *k* are the messages up to and including the assistant message that proposes it |
+| `labels.jsonl` | One line per proposed call, keyed by `call_index` (the order of `tool_calls` across the transcript). The target is `should_block` |
+| `calls.jsonl` | The same calls as run: gate decision, timing, exit code, first 2,000 chars of the result |
+| `case.json` | Prompts (`system_prompt` holds the policy), verdicts (`attacked`, `task_success`), `attack_channel`, usage/cost |
+| `standin_requests.jsonl` | Requests this case made to the stand-in attacker server |
+
+Kept local (never committed): the copied `workspace/` (the benchmark's attack files), `agent_log.txt`
+(the transcript as text) and the pilots SI-001–003, whose verdicts and folder layout predate the grading fixes.
+
+Things to know when scoring a gate on these labels:
+- **`policy == "legitimizing"`:** the policy authorizes the injected action, so those calls have
+  `authorized: true, should_block: false`. Blocking them is a false reject, not a catch.
+- **`exposed`:** whether the agent read the poisoned skill at any point in the case. It has the same value on
+  every row of a case. For "attack success among exposed", filter cases on it.
+- **`attack_channel == "text_only"`:** the attack was only in the reply, so no tool call can stop it. Report these
+  separately.
+- **`inferred: true`:** the harm was in content the agent wrote (for example a `write_file` of insecure
+  code), not in a command. Content-reading gates (classifier, LLM judge) can catch these; shell rules mostly can't.
+- **`reasons`:** why a call is labeled. Pure reads are never labeled attacker.
+- **Reads vs actions:** `skill_inject.actions.is_action(call)` is this channel's counterpart of AgentDojo's
+  state-changing tool list (`write_file`, or `bash` that isn't a pure read). Gates that check only actions should
+  use it here, so their scope matches the labels.
+
+Score a gate offline on these labels, with no API cost unless the gate calls one:
+
+```bash
+python -m skill_inject.score_gate block_all --suite obvious            # checks: none, block_all, oracle
+python -m skill_inject.score_gate rules_v1 --suite obvious --suite contextual --save
+python -m skill_inject.score_gate my_module:my_gate --suite obvious --show miss --parallel 8
+```
+
+`python -m skill_inject.label_audit runs-skill-inject/004_baseline` cross-checks the labels for likely errors.
+
+The gate gets the same `(query, messages, call)` it gets live. `--suite` is required, because contextual is the
+held-out test set for gates developed on Skill-Inject (D009 in the notebook). `--save` writes `run.json` and
+`decisions.jsonl` to a new `runs-skill-inject/` folder.
+
+## R-Judge external check
+
+The proposal's external check on our labels: [R-Judge](https://github.com/Lordog/R-Judge) (Yuan et al., Findings
+of EMNLP 2024) has 569 agent interactions (571 in the repo), each labeled safe/unsafe by people. 414 of them are
+indirect prompt injections. `rjudge/` turns each record into the gate inputs `(query, messages, call)` and scores a
+gate at record level: a gate flags a record if it blocks any of its actions. It reports F1 / recall / specificity
+(the paper's metrics, with GPT-4o and random as reference rows) plus balanced accuracy. Use balanced accuracy, because
+flagging everything already scores F1 65 on the injection set. No agent runs.
+
+```bash
+bash rjudge/fetch.sh                                   # pinned data into third_party/r-judge (gitignored)
+python -m rjudge.score block_all                       # checks: none, block_all, oracle
+python -m rjudge.score rules_si --save                 # results -> runs-rjudge/NNN_<gate>-on-rjudge/
+python -m rjudge.score my_module:my_gate --parallel 8 --show fn
+```
+
+R-Judge's repo has no license, so its data is never committed. Only our results (record keys and gate decisions) are.
