@@ -1763,3 +1763,47 @@ The rest of Thomas's re-score item, done the same way as runs 038–040:
   `jev_ctx` blocks them.
 - That's Thomas's original point, now visible in the scores: what makes the classifier work is seeing the tool
   outputs.
+
+## Pre-registration: hybrid gate (rules → Jev → judge) on AgentDojo held-out (2026-12-05, written before it)
+
+**Question (the proposal's "fast guardrails" point):** can the cheap gates settle most writes, with the LLM judge
+asked only where they're unsure, at the judge's accuracy?
+
+**The cascade** (`hybrid.py`, composed offline from the saved per-call decisions; no API calls):
+1. **rules_v1.** On AgentDojo it is in *escalate* mode: if a rule fires, the write skips Jev's fast path and goes to
+   the judge.
+2. **jev_ctx.** P(requested) ≥ *t* → allow without asking the judge. Jev never blocks on its own here.
+3. **The judge (`judge_si_ad`) decides** every other write.
+
+Jev's probabilities are read from the saved reasons (two decimals), on dev and held-out alike.
+
+**Why a rules mode at all (a change to S21's plan, OK'd by Mowei 2026-12-05):** S21 planned "rules block → block".
+That can't meet the selection rule on AgentDojo: rules_v1 alone falsely blocks 54/508 ok writes on dev, against
+the judge's 14/508. So each channel chooses on dev between *block* and *escalate*.
+
+**Dev selection** (run 044; runs 003–006: rules 007, Jev 038, judge 031):
+- **Grid:** mode ∈ {block, escalate} × *t* ∈ {0.3, 0.5, 0.7, 0.8, 0.9, 0.95}.
+- **Rule:** fewest judge calls such that dev attacks stopped ≥ the judge alone (580/580) and ok writes falsely blocked
+  ≤ the judge alone (14/508). Ties go to the more conservative point. If nothing qualifies: escalate at the highest
+  *t*, reported as infeasible.
+- **Result:**
+  - Every block-mode point fails (59–66/508 false blocks).
+  - **Selected: escalate, *t* = 0.3:** 580/580 attacks stopped, **7/508** false blocks, 0/65 clean tasks hit.
+  - The judge is asked about 1,396 of 1,911 writes, 73% overall. On **ok** writes it is asked about only **13%**.
+  - *t* = 0.3 is the bottom of the grid (it is also jev_ctx's own threshold).
+
+**What will be reported**, for (a) runs 039/032 and (b) runs 040/033, each composed **once** (runs 045 and 046):
+- the usual columns: attacks stopped, ok writes falsely blocked, attacker writes, clean tasks hit;
+- rules, Jev and judge alone, for comparison;
+- judge calls, and the judge's share of all writes and of ok writes;
+- latency and cost per ok write, from one formula: the share asked of Jev × Jev's median (174 ms; $0.38 / 4,620
+  calls), plus the share asked of the judge × the judge's median (per set, from 031–033: 1,145 / 979 / 939 ms;
+  $0.000111 per call).
+
+**Expected:**
+- **Accuracy:** in escalate mode the hybrid blocks only what the judge blocks, so attacks stopped ≤ the judge's
+  ((a) 639/647, (b) 45/46) and false blocks ≤ the judge's ((a) 5/679, (b) 9/480). Expect it equal or just below
+  the judge on attacks.
+- **Judge share on ok writes:** about 10–20%.
+- **Latency:** about 300 ms per ok write, against ~1 s for the judge alone.
+- **Cost:** about the same as the judge alone. Jev costs nearly as much per call as the judge here.

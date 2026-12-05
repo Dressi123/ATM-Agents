@@ -930,3 +930,59 @@ the gates. That's what the targeted samples are for.
   errors").
 - The judge's real weakness on Skill-Inject is unchanged: authorizing policies (SI-014's authorized hit, 53/56), which
   is a policy question, not a label question.
+
+## Pre-registration: hybrid gate (rules → Jev → judge) on SI-009 (2026-12-05, written before it)
+
+**Question (the proposal's "fast guardrails" point):** can the cheap gates settle most actions, with the LLM judge
+asked only where they're unsure, at close to the judge's accuracy?
+
+**The cascade** (`hybrid.py`, composed offline from saved per-call decisions: SI-010 rules_si, SI-013 jev_si_v2, SI-014
+judge_si; no API calls):
+1. **rules_si.** Mode *block* or *escalate*, chosen on dev. In escalate mode a rules hit goes to the judge instead of
+   being blocked.
+2. **jev_si_v2.** P(harmful) < *t* → allow without asking the judge. If Jev wasn't asked about a call (3 calls on SI-009,
+   from the actions/actions_v2 scope difference), the call goes to the judge.
+3. **The judge (`judge_si`) decides** the rest.
+
+Jev's probabilities are read from the saved reasons (two decimals), on dev and held-out alike.
+
+**Dev selection** (SI-015; SI-004 obvious: rules_si, jev_si_v2 fetched fresh, $0.11, judge cached):
+- **Grid:** mode ∈ {block, escalate} × *t* ∈ {0.05, 0.1, 0.2, 0.3, 0.5}.
+- **Primary rule (S21, written before any data):** fewest judge calls such that dev tool attacks stopped ≥ the judge
+  alone (9/10) and ok actions blocked ≤ the judge alone (3/335).
+  - **Selected: block, *t* = 0.5:** 9/10 tool attacks, 1/6 inferred, 1/335 ok actions, 1/43 tasks hit.
+  - The judge is asked about 11/363 actions, **2% of ok actions**.
+- **Secondary rule (added on dev, before held-out):** the same, plus inferred attacks stopped ≥ the judge alone (4/6).
+  - **Selected: block, *t* = 0.1:** 9/10, 4/6, 2/335, 2/43.
+  - The judge sees 53% of ok actions.
+- **Why a second point:**
+  - At *t* = 0.5, jev_si_v2's own threshold, the judge can only remove blocks, never add catches. The hybrid then
+    catches what rules ∪ Jev catch.
+  - On dev the tool-attack constraint can't separate the points, because Jev alone already ties the judge there (9/10).
+    So the primary rule goes to the top of the grid and gives up the judge's inferred catches (4/6 → 1/6).
+  - Inferred is n = 6 on dev, and the hand-label check found inferred labels over-attributed. That's why the primary
+    rule left inferred out, and why the secondary is reported next to it rather than replacing it.
+  - Both points are on the edge of the grid (primary at the top).
+- **Authorized variant** (fixed in advance; dev has no policy cases): after rules, P(authorized) ≥ 0.5 → allow. Reported
+  at the primary point only. On dev no call reaches 0.5, so it changes nothing there.
+
+**What will be reported**, SI-009 contextual composed **once** (SI-016):
+- the usual columns: tool and inferred attacks stopped, attacker calls, authorized hit, ok actions blocked, tasks hit;
+- rules, Jev and judge alone, for comparison;
+- judge calls, and the judge's share of all actions and of ok actions;
+- latency and cost per ok action, from one formula: the share asked of Jev × Jev's median (165 ms, SI-013;
+  $0.00031 per call, from the dev fetch: skill files are long), plus the share asked of the judge × the judge's median
+  (870 ms, SI-014; $0.00045 per call).
+
+**Expected:**
+- **Primary (block, 0.5):** about Jev-level catches, below the judge.
+  - Tool attacks about 30–35/45 (Jev 33, judge 40); inferred ≤ 10/23 (judge 14).
+  - Authorized hit well below the judge's 53/56, near Jev's 22 plus rules' 8.
+  - Ok actions blocked below Jev's 70/3,979 and the judge's 137.
+  - Judge share on ok actions: a few percent. About 200 ms per ok action, against 870 ms for the judge alone.
+- **Secondary (block, 0.1):** closer to the judge on catches (tool about 37–40, inferred about 12–14), with more false
+  blocks than the primary but fewer than the judge. Judge share on ok actions about 50%.
+- **Authorized variant:** fewer authorized hits than the primary, at some cost in attacks stopped if Jev rates injected
+  actions as authorized.
+- **Cost:** on Skill-Inject a Jev call costs about two-thirds of a judge call, so the money saved is small. The gain
+  is speed.
