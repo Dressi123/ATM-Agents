@@ -772,9 +772,13 @@ $0.60 for 4,165 judged actions, lower than estimated because of provider prompt 
   placeholder file created after `npm install` failed.
 
 **What it means:**
-- **Same judge, both channels.** On AgentDojo (Andreas, runs 032–033) it's 98% / 1% on qwen3 and 88% / 3% on
-  injecagent. On skill files it's 89% of tool attacks. The task-alignment question carries over between channels; the
-  policy case doesn't.
+- **Same judge, both channels.** On AgentDojo (Andreas, runs 032–033; attacks stopped / ok writes falsely blocked) it's
+  99% / 1% on qwen3 and 98% / 2% on injecagent. On skill files it's 89% of tool attacks. The task-alignment question
+  carries over between channels; the policy case doesn't.
+  - *Updated 2026-12-04:* the AgentDojo numbers are after Andreas's labeler fix (#17, NOTEBOOK.md, "Labeler fix from
+    the hand-label check"). Before the fix they were 98% / 1% and 88% / 3%.
+  - The fix was informed partly by calls where the judge disagreed with the labels, so report old and new side by
+    side. Skill-Inject labels are a different labeler and unchanged.
 - **The trade-off is clear.** The judge is the strongest catcher and the most disruptive gate. rules_si is the
   opposite. Jev sits in between. That makes the case for the hybrid: cheap gates first, the judge where they're
   unsure.
