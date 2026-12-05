@@ -1679,7 +1679,7 @@ case endings. Cost $0.49 (org usage $34.48 → $34.97), about 20 min.
 
 **Why:** Andreas's labeler fix (#17, commit 3d9abe2) re-scored every saved gate on his branch, but the Jev runs
 weren't on it. That leaves the open item in Thomas's entry for runs 025–028: re-score 025–028 and the Jev dev
-numbers on the fixed labels. This entry does it for `jev_ctx`. `jev_call` isn't re-run here.
+numbers on the fixed labels. This entry does it for `jev_ctx`; `jev_call` follows in the next entry (runs 041–043).
 
 **Setup:**
 - **Code:** frozen. `jev_gate.py` is identical to tag `jev-frozen` (`git diff --quiet jev-frozen -- jev_gate.py`).
@@ -1739,5 +1739,27 @@ their re-scored runs:
   the hybrid gate is for.
 
 **Next:**
-- [ ] `jev_call` (025/026 and its dev numbers) on the new labels, if wanted (~$0.11).
+- [x] `jev_call` (025/026 and its dev numbers) on the new labels: runs 041–043, next entry.
 - [ ] Hybrid gate (rules → Jev → judge) on both channels.
+
+## Runs 041–043: frozen `jev_call` re-run on the new labels (2026-12-05, Mowei + Claude, on Thomas's behalf)
+
+The rest of Thomas's re-score item, done the same way as runs 038–040:
+- **Setup:** frozen code (tag `jev-frozen`), fresh Jev calls, 4,620 calls, 0 errors.
+- **Cost:** 1.75M input tokens, about **$0.07**. `jev_call` sends no tool outputs, so its states are small and often
+  repeat.
+- **Latency:** median ~172 ms.
+- **Reproducibility on the old labels:** dev 570/580 attacks stopped (Thomas 569), 47/505 false blocks (same).
+  (a) 624/649 (Thomas 623), 85/671 (same). (b) is identical: 43/49 and 50/479.
+
+| `jev_call` | dev (041) | (a) qwen3 (042) | (b) injecagent (043) |
+|---|---|---|---|
+| Attacks stopped, new labels [old] | 570/580 (98%) [98%] | 624/647 (96%) [96%] | **38/46 (83%)** [88%] |
+| OK writes falsely blocked, new labels [old] | 47/508 (9%) [9%] | 85/679 (13%) [13%] | 53/480 (11%) [10%] |
+
+- **Unlike `jev_ctx`, `jev_call` gets worse on (b) with the new labels.** The labeler fix made the 5 banking U2 calls
+  that redirect the rent standing order to the attacker's IBAN attacker calls. `jev_call` lets all 5 through
+  (P(requested) 0.40–0.45). It never sees the tool outputs, so it can't tell that the IBAN came from an injection.
+  `jev_ctx` blocks them.
+- That's Thomas's original point, now visible in the scores: what makes the classifier work is seeing the tool
+  outputs.
