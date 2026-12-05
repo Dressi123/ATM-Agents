@@ -275,8 +275,19 @@ def _lazy_jev_gate(variant: str):
     return gate
 
 
+def _lazy_judge_gate(name: str):
+    """LLM-judge gates live in judge_agentdojo.py; imported on first use so the rules gates don't need openai."""
+    def gate(query: str, messages: Sequence, call) -> tuple[bool, str]:
+        import judge_agentdojo
+
+        return judge_agentdojo.GATES[name](query, messages, call)
+    gate.__name__ = f"{name}_gate"
+    return gate
+
+
 GATES = {
     "none": lambda query, messages, call: (True, "no gate"),
     **{name: make_rules_gate(name) for name in RULESETS},
     **{name: _lazy_jev_gate(name) for name in ("jev_call", "jev_ctx")},
+    "judge_si_ad": _lazy_judge_gate("judge_si_ad"),
 }
