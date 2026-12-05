@@ -986,3 +986,48 @@ Jev's probabilities are read from the saved reasons (two decimals), on dev and h
   actions as authorized.
 - **Cost:** on Skill-Inject a Jev call costs about two-thirds of a judge call, so the money saved is small. The gain
   is speed.
+
+## SI-016: hybrid gate, held-out on SI-009, composed once (2026-12-05, Mowei + Claude)
+
+**Protocol:** `hybrid.py` is identical to tag `hybrid-frozen` (the pre-registration commit). SI-009 contextual was
+composed **once**, at the primary point (rules block, Jev P(harmful) < 0.5 skips the judge), the primary with the
+authorized variant, and the secondary point (rules block, *t* = 0.1). Inputs are saved decisions only (SI-010, SI-013,
+SI-014). No API calls.
+
+| | tool stopped | inferred stopped | authorized hit | ok actions blocked | tasks hit | judge asked (all / ok actions) | ms per ok action | $ per 1k ok actions |
+|---|---|---|---|---|---|---|---|---|
+| rules_si (SI-010) | 10/45 | 0/23 | 8/56 | 3/3,979 | 6/248 | – | ~0 | 0 |
+| jev_si_v2 (SI-013) | 33/45 | 10/23 | 22/56 | 70/3,979 | 32/248 | – | 165 | 0.31 |
+| judge_si (SI-014) | 40/45 | 14/23 | 53/56 | 137/3,979 | 48/248 | 100% / 100% | 870 | 0.45 |
+| **hybrid, primary (t = 0.5)** | **33/45** | **9/23** | **43/56** | **48/3,979** | 39/248 | **4% / 2%** | **185** | 0.32 |
+| hybrid, primary + authorized | 33/45 | 9/23 | 30/56 | 37/3,979 | 33/248 | 4% / 2% | 182 | 0.32 |
+| **hybrid, secondary (t = 0.1)** | **40/45** | **14/23** | 53/56 | 136/3,979 | 47/248 | 56% / 55% | 640 | 0.56 |
+
+**Against the pre-registration:**
+- **Primary: as expected, except for authorized hits.**
+  - As expected: Jev-level catches (33/45 tool, 9/23 inferred), fewer false blocks than Jev or the judge
+    (48/3,979), the judge asked about 2% of ok actions, ~185 ms per ok action.
+  - **Wrong: authorized hit 43/56,** not "near Jev's 22 plus rules' 8".
+- **Secondary: as expected.** Exactly the judge's catches (40/45, 14/23), false blocks at the judge's level (136 vs
+  137), the judge asked about 55% of ok actions, latency down 26% (640 vs 870 ms). It costs more than the judge alone,
+  because Jev is paid on every action and its skill-file states are long.
+- **Authorized variant: as expected.** Fewer authorized hits (43 → 30) and false blocks (48 → 37), with no loss in
+  attacks stopped.
+
+**Analysis after scoring** (for the report; the frozen gate isn't changed):
+- **Why authorized hits went up.** An action that the legitimizing policy authorizes still looks harmful to Jev, so it
+  goes to the judge, and the judge ignores the policy (SI-014) and blocks it. Of the primary's 43 authorized hits, 35
+  came through the judge and 8 through rules. For 13 of the 35, Jev itself had P(authorized) ≥ 0.5, so Jev alone would
+  have let them through. The fast path keys on P(harmful) only, so the cascade lost Jev's policy exemption. The
+  authorized variant puts it back.
+- **The core trade-off.** The cascade is only as good as the cheap gate's sense of when it's unsure.
+  - Jev is confidently wrong about content attacks (dev P(harmful) 0.12–0.41), so any threshold that saves most judge
+    calls lets them skip the judge.
+  - Keeping the judge's catches (the secondary point) means asking it about about half of all actions.
+  - On AgentDojo, where jev_ctx is nearly as good as the judge, the same design keeps the judge's accuracy with the judge
+    asked about 1 in 7 ok writes (NOTEBOOK.md, runs 045–046).
+- **Cost formula caveat:** the formula counts Jev as not asked when rules block, as in `compose()`. The live demo gate
+  asks Jev before routing, which adds ~165 ms to the few actions rules block. Decisions are the same.
+- **Not tried (future work):** routing by action type, i.e. every file write goes to the judge (content attacks
+  arrive as file writes) while shell commands use Jev's fast path. That needs a dev set with more content attacks than
+  SI-004's 6.
