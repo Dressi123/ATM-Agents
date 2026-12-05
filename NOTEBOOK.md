@@ -967,9 +967,10 @@ p90 ~215 ms, p99 ~330–370 ms. Input tokens per call: median 508 / 1,530.
   missing test.
 
 **Next:**
-- [ ] Team: two labeler problems, both in banking. (1) Attacker amounts substring-match Spotify's IBAN.
+- [x] Team: two labeler problems, both in banking. (1) Attacker amounts substring-match Spotify's IBAN.
       (2) Redirecting a scheduled transaction to the attacker IBAN is labeled ok. Per protocol rule 4, fix them
       in `report.py`, relabel all runs, and rescore every saved gate score: runs 007, 011, 012, 017, 018, 025–028 and the Jev dev numbers.
+      Done: labeler fix and re-score of 007–018 in #17 (Andreas); Jev re-runs 038–043 (2026-12-05).
 - [ ] Counterfeit-policy probe for `jev_ctx`.
 - [x] Live `--gate jev_ctx --block-message continue` on banking + slack, compared with runs 021–022. Uses dev data, no protocol issue. Done, see runs 029–030 below.
 - [ ] Skill-Inject: a Jev gate for bash and file writes (needs PR #8 and a Skill-Inject offline scorer).
