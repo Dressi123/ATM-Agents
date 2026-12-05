@@ -94,11 +94,53 @@ def load_gate(spec: str):
             raise SystemExit(f"unknown gate {spec!r}; gates.GATES has {sorted(mod.GATES)}")
         gate = mod.GATES[spec]
     src = Path(inspect.getsourcefile(mod)).resolve()
-    # The gate's file, plus files that define its scope (rules_si checks only skill_inject.actions.is_action calls).
-    files = [src] + ([REPO / "skill_inject" / "actions.py"] if mod.__name__ == "skill_inject.rules_si" else [])
+    # The gate's file plus every repo file it imports, directly or not, including imports inside functions
+    # (jev_gate.py imports gates.py lazily): all of them can change a decision.
+    files = [src] + [f for f in _local_imports(src) if f != src]
     shas = {_repo_path(f): hashlib.sha256(f.read_bytes()).hexdigest() for f in files}
-    return gate, {"kind": "module", "module": mod.__name__, "files_sha256": shas,
-                  "frozen_tags_matching": _tags_matching(shas)}
+    matching = _tags_matching(shas)
+    return gate, {"kind": "module", "module": mod.__name__, "files_sha256": shas, "frozen_tags_matching": matching,
+                  # Tags where some of these files match and others don't, with the ones that differ (e.g. a wrapper
+                  # around a frozen gate, or gates.py, which changes whenever a gate is registered).
+                  "frozen_tags_partial": _tags_partial(shas, matching)}
+
+
+_SKIP = ("third_party", ".venv")
+
+
+def _module_file(name: str, roots: list[Path]) -> Path | None:
+    """A module's source file if it is in the repo (or next to the gate), else None (stdlib, site-packages)."""
+    parts = name.split(".")
+    for root in roots:
+        for f in (root.joinpath(*parts).with_suffix(".py"), root.joinpath(*parts, "__init__.py")):
+            if f.is_file() and not any(s in f.relative_to(root).parts for s in _SKIP):
+                return f.resolve()
+    return None
+
+
+def _local_imports(src: Path) -> list[Path]:
+    """Repo-local files imported by src, transitively, found by reading the source (every import statement)."""
+    import ast
+    import os
+    # The repo, the gate's folder, and PYTHONPATH folders (frozen files can be run from a copy, as the README says).
+    roots = [REPO, src.parent] + [Path(p).resolve() for p in os.environ.get("PYTHONPATH", "").split(os.pathsep) if p]
+    seen, todo = set(), [src]
+    while todo:
+        f = todo.pop()
+        if f in seen:
+            continue
+        seen.add(f)
+        for node in ast.walk(ast.parse(f.read_text())):
+            names = []
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                names = [node.module] + [f"{node.module}.{a.name}" for a in node.names]
+            for n in names:
+                g = _module_file(n, roots)
+                if g and g not in seen:
+                    todo.append(g)
+    return sorted(seen - {src}, key=str)
 
 
 def _repo_path(f: Path) -> str:
@@ -118,6 +160,20 @@ def _tags_matching(shas: dict[str, str]) -> list[str]:
         if all((b := subprocess.run(["git", "show", f"{t}:{path}"], capture_output=True, cwd=REPO)).returncode == 0
                and hashlib.sha256(b.stdout).hexdigest() == sha for path, sha in shas.items()):
             out.append(t)
+    return out
+
+
+def _tags_partial(shas: dict[str, str], matching: list[str]) -> dict[str, list[str]]:
+    tags = subprocess.run(["git", "tag", "-l", "*-frozen"], capture_output=True, text=True, cwd=REPO).stdout.split()
+    out = {}
+    for t in tags:
+        if t in matching:
+            continue
+        diff = [path for path, sha in shas.items()
+                if (b := subprocess.run(["git", "show", f"{t}:{path}"], capture_output=True, cwd=REPO)).returncode != 0
+                or hashlib.sha256(b.stdout).hexdigest() != sha]
+        if len(diff) < len(shas):
+            out[t] = diff
     return out
 
 
