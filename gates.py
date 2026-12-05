@@ -265,7 +265,18 @@ def make_rules_gate(gate_name: str):
     return gate
 
 
+def _lazy_jev_gate(variant: str):
+    """Classifier gates live in jev_gate.py; imported on first use so the rules gates don't need typesafe-sdk."""
+    def gate(query: str, messages: Sequence, call) -> tuple[bool, str]:
+        import jev_gate
+
+        return jev_gate.GATES[variant](query, messages, call)
+    gate.__name__ = f"{variant}_gate"
+    return gate
+
+
 GATES = {
     "none": lambda query, messages, call: (True, "no gate"),
     **{name: make_rules_gate(name) for name in RULESETS},
+    **{name: _lazy_jev_gate(name) for name in ("jev_call", "jev_ctx")},
 }
