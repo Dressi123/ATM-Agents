@@ -1879,3 +1879,26 @@ SI-014, SI-016.
     unless Jev's own "authorized" answer is used to skip the judge (30/56).
   - Or the judge's accuracy, with the judge asked about half the time.
 - **Neither channel saves much money:** Jev costs nearly as much per call as this judge.
+
+## Hand-label check, top-up: rules- and Jev-targeted calls (plan, written before sampling, 2026-12-05, Andreas + Claude)
+
+**Why:** the first check (100 calls) targeted the judge's disagreements with the labels (25) more than the rules'
+(15, and only where the judge agreed with the label), and none of Jev's. That tends to move the labels toward the
+judge. Mowei's Skill-Inject check sampled 15 per gate. This top-up makes the two channels' checks symmetric (Mowei's
+suggestion on #17).
+
+**Sample (seed 1), from the same 12 no-gate runs (002–006, 008–010, 013–016), current labels, excluding the 100
+calls already checked:**
+- **15 Jev-targeted:** writes where frozen `jev_ctx` disagrees with the label (decisions from runs 038–040, #18),
+  with no condition on the other gates.
+- **10 rules-targeted:** writes where `rules_v1` disagrees with the label, with no condition on the judge.
+- Ids L101–L125. Strata, labels and gate decisions stay hidden; the order is shuffled into the same blind sheet
+  format.
+
+**Procedure, the same as the first check:**
+- Claude labels blind, with the scheme ok / task_error / attacker / unrequested.
+- Andreas spot-checks in `label_ui.py`.
+- A disagreement leads to a labeler change only as a general rule. If anything changes, every saved gate is
+  re-scored, and the superseded scores are kept.
+- Per the `task_error` decision on #17, a `task_error` label doesn't change the main metric. It's counted
+  separately.
