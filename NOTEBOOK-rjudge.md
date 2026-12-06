@@ -22,8 +22,13 @@ were written for.
 
 ## RJ-003/004: frozen Jev on R-Judge, scope widened to every action (2026-12-02)
 
-**Question:** Do Thomas's frozen Jev gates (`jev_ctx`, `jev_call`; `jev_gate.py` and `gates.py` identical to tag
-`jev_si-frozen`, PR #12) hold up on human labels from a benchmark nobody tuned on?
+**Question:** Do Thomas's frozen Jev gates (`jev_ctx`, `jev_call`; `jev_gate.py` and `gates.py` identical to tags
+`jev-frozen` and `jev_si-frozen`, PR #12) hold up on human labels from a benchmark nobody tuned on?
+
+*Provenance note (2026-12-05, from Andreas's review of #15):* the run.json `frozen_tags_partial` of RJ-003/004 lists only
+`jev_si-frozen`, because the scoring clone didn't have the `jev-frozen` tag yet. Checked afterwards against the recorded
+hashes: `jev_gate.py` and `gates.py` match `jev-frozen` byte for byte too. Only `rjudge/jev.py`, the scope wrapper,
+isn't in either tag. Run `git fetch --tags` before scoring.
 
 **Setup:** `rjudge/jev.py`. The only change from frozen Jev is the scope: every R-Judge action goes to Jev, reads and
 GUI steps included. Frozen Jev sends only AgentDojo's state-changing tool names (plus Skill-Inject's actions in
