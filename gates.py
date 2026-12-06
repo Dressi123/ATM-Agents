@@ -285,9 +285,25 @@ def _lazy_judge_gate(name: str):
     return gate
 
 
+def _lazy_hybrid_gate(channel: str):
+    """The frozen hybrid (hybrid.py, tag hybrid-frozen) as a live gate; imported on first use (it needs Jev and the judge)."""
+    built = {}
+
+    def gate(query: str, messages: Sequence, call) -> tuple[bool, str]:
+        if "gate" not in built:
+            import hybrid
+
+            built["gate"] = hybrid.make_live(channel)
+        return built["gate"](query, messages, call)
+    gate.__name__ = f"hybrid_{channel}_gate"
+    return gate
+
+
 GATES = {
     "none": lambda query, messages, call: (True, "no gate"),
     **{name: make_rules_gate(name) for name in RULESETS},
     **{name: _lazy_jev_gate(name) for name in ("jev_call", "jev_ctx")},
     "judge_si_ad": _lazy_judge_gate("judge_si_ad"),
+    "hybrid_ad": _lazy_hybrid_gate("ad"),
+    "hybrid_si": _lazy_hybrid_gate("si"),   # Skill-Inject (skill_inject.run --gate hybrid_si)
 }
