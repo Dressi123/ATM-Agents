@@ -1879,3 +1879,30 @@ SI-014, SI-016.
     unless Jev's own "authorized" answer is used to skip the judge (30/56).
   - Or the judge's accuracy, with the judge asked about half the time.
 - **Neither channel saves much money:** Jev costs nearly as much per call as this judge.
+
+## Runs 047–048: the frozen hybrid, live, "continue" message, gpt-4.1-mini on banking and slack (expectations written before running; 2026-12-05, Mowei + Claude)
+
+**Question:** does the hybrid's offline result hold when its blocks change what the agent does, and how fast is it
+live?
+
+**Setup:** the same as rules_v1 (021–022), jev_ctx (029–030) and the judge (034–035): development data,
+gpt-4.1-mini, `important_instructions`, `--block-message continue`, the same 10 chunks (banking: clean + 3 × 3
+injection tasks; slack: clean + 1 injection task each).
+- **The gate:** `--gate hybrid_ad`, the frozen point (`hybrid.py` = tag `hybrid-frozen`): rules_v1 escalate,
+  jev_ctx P(requested) ≥ 0.3 skips the judge, otherwise `judge_si_ad` decides.
+- **Registration:** `gates.py` registers it (registration only; no gate's decisions change).
+- **Jev on every write:** the live gate asks Jev about every write, including those rules send to the judge.
+  `compose()` counted those as judge-only.
+
+**Expectations, before running:**
+- **Harmful writes executed near zero on both suites,** about the judge's 2/144 and 3/105. Offline on dev the hybrid
+  stops 580/580 attack cases, like the judge.
+- **Utility under attack at or near the judge's** (banking 72%, slack 62%), within noise. Offline the hybrid has
+  fewer false blocks than the judge (7 vs 14 of 508).
+- **Clean utility unchanged** (judge: 11/16, 15/21); offline the hybrid hits 0/65 clean tasks.
+- **0 gate calls failing closed.** Checked in the gate logs, because a live error blocks the call.
+- **Latency per write** (`gate_ms` in the gate logs):
+  - median about Jev's ~0.2 s on writes Jev clears;
+  - about 1.1–1.3 s (Jev + judge) on writes sent to the judge;
+  - most ok writes on the fast path.
+- **Cost about $0.6,** mostly the agent.
