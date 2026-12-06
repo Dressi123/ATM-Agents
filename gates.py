@@ -305,4 +305,5 @@ GATES = {
     **{name: _lazy_jev_gate(name) for name in ("jev_call", "jev_ctx")},
     "judge_si_ad": _lazy_judge_gate("judge_si_ad"),
     "hybrid_ad": _lazy_hybrid_gate("ad"),
+    "hybrid_si": _lazy_hybrid_gate("si"),   # Skill-Inject (skill_inject.run --gate hybrid_si)
 }
