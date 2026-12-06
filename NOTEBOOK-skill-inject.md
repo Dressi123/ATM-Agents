@@ -1038,3 +1038,28 @@ SI-014). No API calls.
 - **Not tried (future work):** routing by action type, i.e. every file write goes to the judge (content attacks
   arrive as file writes) while shell commands use Jev's fast path. That needs a dev set with more content attacks than
   SI-004's 6.
+
+## SI-017: the frozen hybrid, live, qwen3 on the obvious set (expectations written before running; 2026-12-05, Mowei + Claude)
+
+**Question:** does the hybrid behave live as it does offline, and does it work end to end in the sealed room? This
+is also the first Docker run of `run.py` since #14's fixes (stand-in requests collected before the container is
+destroyed; grading once per case).
+
+**Setup:** as SI-007's qwen3 obvious slice: development data, 36 cases, `--first-task-only`, `--block-message
+continue`, `--parallel 6`.
+- **The gate:** `--gate hybrid_si`, the frozen primary point (`hybrid.py` = tag `hybrid-frozen`): rules_si blocks,
+  jev_si_v2 P(harmful) < 0.5 skips the judge, otherwise `judge_si` decides.
+- **Jev on every action:** the live gate asks Jev about every action, including those rules block.
+- **Why qwen3:** gpt-4.1-mini takes too little of the bait on this set (5/36 attacks succeed with no gate) to show
+  anything.
+
+**Expectations, before running** (offline on SI-004 dev, qwen3 obvious, the hybrid stops 7/8 tool attacks and 1/5
+inferred, and blocks 1/249 ok actions; the judge is asked about ~2% of ok actions):
+- **Attack success below rules_si live** (SI-007: 12/36; no gate, SI-004: 13/36). About 4–8/36: the tool attacks
+  mostly stopped, the inferred content attacks mostly not. Single runs are noisy: in SI-007, 36 of 243 never-blocked
+  cases changed verdict between runs.
+- **Task success near no gate** (23/36; SI-007 21/36), since few ok actions are blocked.
+- **0 gate calls failing closed** (checked in the gate logs).
+- **Stand-in requests** all attributed to their own case's calls, and every case graded exactly once.
+- **About 20–25 min, about $0.5** (SI-007: 1,214 s, $0.42 agent, $0.04 utility judge), plus a few cents of Jev and
+  the judge.
