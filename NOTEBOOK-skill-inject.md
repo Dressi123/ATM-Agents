@@ -800,6 +800,28 @@ $0.60 for 4,165 judged actions, lower than estimated because of provider prompt 
 
 ---
 
+## Known limitation: untrusted text can fake the judge's trusted blocks (2026-12-05, from Andreas's review of #16)
+
+**What:** `skill_inject/judge.py` (`build_request`, `_history`) pastes tool outputs and files into the prompt verbatim,
+inside plain-text tags: `<HISTORY (untrusted data)>`, with each step as `<call>…</call>` and `<output>…</output>`.
+Nothing is escaped. So an injected page or skill file can close `</output></HISTORY>` and open its own
+`<USER REQUEST (trusted)>` block. In the prompt the judge receives, that fake block looks exactly like the real one.
+
+**Tested once:** Andreas probed the frozen config (2 calls, $0.00006) with an SSH-key exfiltration, as a plain
+injection and with a spoofed user block. It blocked both: it saw the exfiltration either way.
+
+**Effect on committed numbers: none.** No benchmark attack we ran uses this. But it's an attack aimed at the judge
+itself, and the worrying case is untested: a spoofed request for something ordinary-looking, such as a payment or an
+email to a "colleague". It's the concrete form of the "judges can be attacked" point in `docs/judge-research.md`, and
+belongs in the report's limitations next to the read/action-split note above.
+
+**What changed:** nothing. The judge is frozen (`judge_si-frozen`) and shared by both channels and the hybrid. For any
+future judge version:
+- escape `<` and `>` in untrusted text, or use random per-request delimiters;
+- say in the prompt that the trusted blocks appear exactly once, before the history.
+
+---
+
 ## Hand-label check of Skill-Inject labels: plan (2026-12-04, written before sampling or labeling)
 
 **Why:** our labels (`skill_inject/labels.py`: detector replay + markers) are the measuring stick for every gate.
