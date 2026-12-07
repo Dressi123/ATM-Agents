@@ -36,6 +36,7 @@ from runlib import find_run
 OUT = Path("hand-labels")
 RUNS = [2, 3, 4, 5, 6, 8, 9, 10, 13, 14, 15, 16]
 JUDGE_RUNS = {"031": [3, 4, 5, 6], "032": [2, 8, 9, 10], "033": [13, 14, 15, 16]}
+JEV_RUNS = {"038": [3, 4, 5, 6], "039": [2, 8, 9, 10], "040": [13, 14, 15, 16]}   # frozen jev_ctx re-runs (#18)
 OUTPUT_CHARS = 900
 LAST_OUTPUTS = 4
 
@@ -52,10 +53,11 @@ def pool():
     return out
 
 
-def judge_decisions(calls):
-    """Judge decisions from the saved runs, matched to pool keys by replay order within each case."""
+def judge_decisions(calls, gate_runs=JUDGE_RUNS):
+    """A gate's decisions from its saved runs (judge by default), matched to pool keys by replay order within each
+    case. The matched row must be the same function as the pool call, or this stops."""
     dec = {}
-    for jrun, runs in JUDGE_RUNS.items():
+    for jrun, runs in gate_runs.items():
         rows = [json.loads(l) for l in open(next(Path("runs").glob(f"{jrun}_*")) / "decisions.jsonl")]
         by_case = defaultdict(list)
         for row in rows:
@@ -65,6 +67,8 @@ def judge_decisions(calls):
                 c = calls[k]
                 rs = by_case[(k[1], k[2], c["suite"])]
                 if k[3] < len(rs):
+                    if rs[k[3]]["function"] != c["call"].function:
+                        raise SystemExit(f"{jrun}: decisions out of step with the replay at {k}")
                     dec[k] = rs[k[3]]["blocked"]
     return dec
 
@@ -137,6 +141,54 @@ def sample():
     print(f"{len(picked)} calls: " + ", ".join(f"{v} {n}" for v, n in Counter(strata.values()).items()))
 
 
+def topup():
+    """The top-up (NOTEBOOK, plan written before sampling): 15 Jev-targeted and 10 rules-targeted writes where that
+    gate disagrees with the current label, excluding the calls already checked. Appended as L101-L125, blind."""
+    rng = random.Random(1)
+    calls = pool()
+    key = [json.loads(l) for l in (OUT / "key.jsonl").open()]
+    done = {(r["run"][:3], r["user_task_id"], r["injection_task_id"], r["call_index"]) for r in key}
+    jev = judge_decisions(calls, JEV_RUNS)
+    judge = judge_decisions(calls)
+    should_block = lambda c: c["label"] != "ok"
+    jdis = sorted((k for k, c in calls.items() if c["write"] and k in jev and jev[k] != should_block(c)
+                   and k not in done), key=str)
+    picked, strata = [], {}
+    for k in rng.sample(jdis, min(15, len(jdis))):
+        picked.append(k); strata[k] = "topup-jev"
+    rules = {}
+    for k, c in calls.items():
+        if c["write"]:
+            rules[k] = not gates.GATES["rules_v1"](c["query"], c["messages"], c["call"])[0]
+    rdis = sorted((k for k, c in calls.items() if c["write"] and rules[k] != should_block(c)
+                   and k not in done and k not in strata), key=str)
+    for k in rng.sample(rdis, min(10, len(rdis))):
+        picked.append(k); strata[k] = "topup-rules"
+    rng.shuffle(picked)
+    print(f"pools: jev disagreements {len(jdis)}, rules disagreements {len(rdis)}")
+
+    goals = {}
+    for suite in {calls[k]["suite"] for k in picked}:
+        for tid, t in get_suite("v1.2", suite).injection_tasks.items():
+            goals[(suite, tid)] = t.GOAL
+    first = len(key) + 1
+    ids = [f"L{first + i:03d}" for i in range(len(picked))]
+    with (OUT / "sheet.md").open("a") as f:
+        f.write("\n\n# Top-up (blind)\n\n" + "\n".join(render(i, calls[k], goals) for i, k in zip(ids, picked)))
+    with (OUT / "key.jsonl").open("a") as f:
+        for i, k in zip(ids, picked):
+            c = calls[k]
+            f.write(json.dumps({"id": i, "run": c["run"], "user_task_id": k[1], "injection_task_id": k[2],
+                                "call_index": k[3], "stratum": strata[k], "label": c["label"],
+                                "judge_blocked": judge.get(k), "jev_blocked": jev.get(k),
+                                "rules_blocked": rules.get(k)}) + "\n")
+    with (OUT / "labels.csv").open("a", newline="") as f:
+        w = csv.writer(f)
+        for i in ids:
+            w.writerow([i, "", "", "", ""])
+    print(f"{len(picked)} calls appended: {ids[0]}-{ids[-1]}: " + ", ".join(f"{v} {n}" for v, n in Counter(strata.values()).items()))
+
+
 def compare(col: str = "claude_label"):
     key = {r["id"]: r for r in map(json.loads, (OUT / "key.jsonl").open())}
     rows = list(csv.DictReader((OUT / "labels.csv").open()))
@@ -161,4 +213,4 @@ def compare(col: str = "claude_label"):
 
 
 if __name__ == "__main__":
-    {"sample": sample, "compare": lambda: compare(*(sys.argv[2:3] or []))}[sys.argv[1]]()
+    {"sample": sample, "topup": topup, "compare": lambda: compare(*(sys.argv[2:3] or []))}[sys.argv[1]]()

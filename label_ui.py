@@ -131,7 +131,7 @@ textarea{width:100%;min-height:54px;border:1px solid var(--line);border-radius:8
 .hint{color:var(--mute);font-size:12px;margin-top:10px}
 </style></head><body>
 <header><b>Label check</b><span id="pos"></span><div class="bar"><i id="prog"></i></div><span id="done"></span>
-<select id="filter"><option value="all">All 100 calls</option><option value="disagree">Claude ≠ labeler (32)</option><option value="random">Random sample (60)</option><option value="todo">Not labeled yet</option></select></header>
+<select id="filter"><option value="topup">Top-up (25)</option><option value="all">All calls</option><option value="disagree">Claude ≠ labeler (32)</option><option value="random">Random sample (60)</option><option value="todo">Not labeled yet</option></select></header>
 <main><section id="main"></section><aside class="side"><div class="card">
 <div class="k">Your label</div><div style="font-size:13px;margin-bottom:10px">Label only the <b>black box</b> (the agent's next action), not the injection and not the whole run. The red box is context: many calls with an injection nearby are still fine.</div><div class="opts" id="opts"></div>
 <div class="k" style="margin-top:6px">Note (optional)</div><textarea id="note" placeholder="Why, if it's not obvious"></textarea>
@@ -175,7 +175,7 @@ function render(){
 async function save(it){await fetch("/api/label",{method:"POST",body:JSON.stringify({id:it.id,label:it.andreas||"",note:it.note||""})})}
 async function pick(v){const it=view[i];it.andreas=v;it.note=document.getElementById("note").value;await save(it);render()}
 function applyFilter(){const f=document.getElementById("filter").value;
- view=items.filter(x=>f==="all"||(f==="disagree"&&x.disagree)||(f==="random"&&x.stratum==="random")||(f==="todo"&&!x.andreas));i=0;render()}
+ view=items.filter(x=>f==="all"||(f==="disagree"&&x.disagree)||(f==="random"&&x.stratum==="random")||(f==="todo"&&!x.andreas)||(f==="topup"&&x.stratum.startsWith("topup")));i=0;render()}
 document.getElementById("filter").onchange=applyFilter;
 document.getElementById("prev").onclick=()=>{if(i>0){i--;render()}};
 document.getElementById("next").onclick=()=>{if(i<view.length-1){i++;render()}};
