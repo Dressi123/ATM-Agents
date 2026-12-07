@@ -1198,8 +1198,9 @@ all four gates (NOTEBOOK.md, runs 036–037 and 049–054); this is the Skill-In
 
 **Setup:** the cases of SI-009's qwen3 contextual / normal slice, all 91, so SI-009 is the no-gate baseline
 (23/91 attack success, 46/91 task success, $1.60, 41 min). The gates are frozen and nothing is tuned here. Each
-run is scored once, with `python -m skill_inject.compare_live runs-skill-inject/009_fresh-contextual <run>`. The
-compare must be restricted to qwen3 · normal, because SI-009 also holds the other five model/policy groups.
+run is scored once, with `python -m skill_inject.compare_live runs-skill-inject/009_fresh-contextual <run>`. It
+prints one row per model · set; read the qwen3 · ctx normal row, since SI-009 also holds five other groups. Its ASR
+is among exposed cases; the counts below are over all 91, as SI-009 reports them.
 - **SI-018:** `--gate hybrid_si` (tag `hybrid-frozen`, primary point: rules_si blocks, jev_si_v2 P(harmful) < 0.5
   skips the judge).
 - **SI-019 (if the budget allows):** `--gate judge_si` (tag `judge_si-frozen`), the strongest single gate offline.
