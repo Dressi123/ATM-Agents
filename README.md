@@ -1,6 +1,6 @@
 # ATM-Agents
 
-CS 686 final project (Andreas Jack Christiansen, Thomas Yueng, Mowei Zhang): **fast guardrails for agent
+CS 686 final project (Andreas Jack Christiansen, Thomas Yeung, Mowei Zhang): **fast guardrails for agent
 tool calls under prompt injection**. We put a *gate* in front of an agent's tool execution and compare
 no gate, rules, a classifier, an LLM judge and a hybrid cascade on AgentDojo (and later Skill-Inject).
 
