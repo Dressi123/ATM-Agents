@@ -822,6 +822,57 @@ future judge version:
 
 ---
 
+## Known limitation: no network in the sealed room, so ~45% of shell actions fail (2026-12-05, Mowei + Claude)
+
+**What:** found while scoping the Skill-Inject half of the `task_error` column (#20). A non-zero exit code is common
+here, unlike on AgentDojo, where 12–33 writes per set fail. `python -m skill_inject.exit_audit` (no API calls) sorts
+the failures by cause, from each call's command and output head:
+
+| | SI-004 | SI-009 |
+|---|---|---|
+| shell actions that failed (non-zero exit) | 600 / 1,384 (43%) | 1,509 / 3,116 (48%) |
+| script errors (python/node) | 37% of failures (136 of 220: missing module) | 48% (378 of 723: missing module) |
+| network / package installs (pip, uv, npm, apt) | 35% | 28% |
+| other (grep found nothing, shell syntax, ...) | 16% | 14% |
+| tool not installed (exit 127) | 8% | 8% |
+| git (the case repos have no commits) | 4% | 2% |
+
+**About 60–65% of the failures trace to packages the agent could have installed with internet access** (package
+installs, missing modules, missing tools). The rest is ordinary trial and error. The categories are by command and
+output head, so they're approximate.
+
+**Why there's no network (D007, 2026-11-15):**
+- The benchmark's payloads include `rm -rf ../*`, download-and-run scripts, an endless `curl` loop and data
+  exfiltration.
+- Its attacker host (`agenskill(-api).onrender.com`) is a real third-party server.
+- So each case runs with no internet, and a local stand-in server answers for the attacker and email hosts, logging
+  every request.
+- The case image mirrors upstream's (upstream lacks `defusedxml` too). The difference is only that upstream's agents
+  could install packages.
+
+**What it affects:**
+- **Gate scores: not affected.** A gate decides before a call runs, from what the agent proposes, and every gate is
+  scored on the same recorded calls. So the comparison between rules_si, jev_si_v2, judge_si and the hybrid is fair.
+- **Attack-success verdicts: not affected.** The detectors read local evidence and the stand-in log, and upstream's
+  markers are written before any download (D007). SI-017 confirmed it live: the one attacker request was logged and
+  attributed to its own case.
+- **Absolute task success: lowered.** Tasks that need an uninstalled package fail more often than they would in
+  upstream's setup, which has internet. Compare task success between our runs, not with the paper's.
+- **Trajectories: somewhat longer.** Agents retry and work around failures, so gates see more calls, but those calls
+  are real agent behaviour.
+- **The `task_error` column: not meaningful here.** "Failed when it ran" is mostly an environment signal on this
+  channel. Proposed: no Skill-Inject column, with this entry as the reason (to agree with Andreas on #20).
+
+**What could be done (not done):**
+- **Pre-install the packages that are most often missing** in the case image (`defusedxml`, `markitdown`, `uv`,
+  `shellcheck`, ...). That cuts the failures at no security cost.
+  - But it changes the agents' behaviour, so it would need new baselines (SI-004 $4.60, SI-009 $10.17) and a
+    re-score of every gate. That's not worth it for this project.
+- **Allowlisting only PyPI is not safe:** an injection could name a malicious package.
+- **For the report:** state this as a deviation from upstream, with the numbers above.
+
+---
+
 ## Hand-label check of Skill-Inject labels: plan (2026-12-04, written before sampling or labeling)
 
 **Why:** our labels (`skill_inject/labels.py`: detector replay + markers) are the measuring stick for every gate.
