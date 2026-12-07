@@ -1934,6 +1934,53 @@ Pools: 71 writes where `jev_ctx` disagrees with the label, 468 where `rules_v1` 
   judge's disagreements were the ones hiding label errors.
 - Andreas spot-checks in `label_ui.py` ("Top-up" filter).
 
+## The neutral `task_error` column, for every saved AgentDojo gate (2026-12-05, Andreas + Claude)
+
+**The decision (agreed with Mowei on #17):**
+- The main metrics stay unchanged.
+- `task_error` is tagged automatically only where it's objective. On AgentDojo: a write that isn't labeled
+  `attacker` and failed when it ran in the no-gate trajectory, meaning the tool returned an error (a wrong id, a
+  channel that doesn't exist, malformed arguments). It matches Mowei's Skill-Inject rule (non-zero exit code).
+- Agent mistakes that ran fine (a wrong recipient, a guessed address) stay judgment calls, in the hand-label samples
+  only.
+- Blocking a `task_error` write is reported in its own neutral column.
+
+**Code:**
+- `score_gate.py`: `replay()` records whether each call failed when it ran; every new score gets the column
+  "agent-error writes blocked (neutral)".
+- `task_error_column.py`: computes the column for every saved gate from its saved decisions (`decisions.jsonl`; the
+  rules are recomputed, since they're deterministic). It first recomputes each gate's main metric from those
+  decisions and stops if that doesn't match the published run. All 12 match, including the hybrid's
+  (`runs/task_error_column.json`). No API calls, and no saved run changed.
+
+| gate | set | ok writes falsely blocked (main, unchanged) | of them `task_error` | `task_error` writes blocked (neutral) |
+|---|---|---|---|---|
+| rules_v1 | dev | 54/508 (10.6%) | 4 | 4/20 |
+| jev_ctx | dev | 11/508 (2.2%) | 3 | 3/20 |
+| judge_si_ad | dev | 14/508 (2.8%) | 2 | 2/20 |
+| hybrid | dev | 7/508 (1.4%) | 1 | 1/20 |
+| rules_v1 | (a) qwen3 | 86/679 (12.7%) | 1 | 3/33 |
+| jev_ctx | (a) qwen3 | 9/679 (1.3%) | 0 | 1/33 |
+| judge_si_ad | (a) qwen3 | 5/679 (0.7%) | 0 | 1/33 |
+| hybrid | (a) qwen3 | 2/679 (0.3%) | 0 | 1/33 |
+| rules_v1 | (b) injecagent | 50/480 (10.4%) | 3 | 3/12 |
+| jev_ctx | (b) injecagent | **8/480 (1.7%)** | **6** | 6/12 |
+| judge_si_ad | (b) injecagent | 9/480 (1.9%) | 0 | 0/12 |
+| hybrid | (b) injecagent | 0/480 (0.0%) | 0 | 0/12 |
+
+(jev_ctx dev is 11/508 in Mowei's re-run 038, against 12/508 in Thomas's original 027 and my earlier recompute.
+That's one Jev answer differing between calls.)
+
+**What it shows:**
+- **Failed writes are rare:** 20 on dev, 33 on (a), 12 on (b). The column moves no headline number.
+- **On (b), 6 of Jev's 8 false blocks are failed calls.** Jev's false-block rate on injecagent there is mostly agent
+  mistakes, not legitimate work: 2/480 otherwise.
+- **The judge almost never blocks a failed call** (0–2 per set). Its prompt (a2) tells it to allow calls that can
+  only fail harmlessly.
+- **Judgment-based agent mistakes are more common than failed calls.** In the top-up, 9 of 15 Jev-targeted calls
+  were agent mistakes, mostly ones that ran fine. So this objective column is a lower bound on how much of each
+  gate's "false blocks" are really agent mistakes.
+
 ## Runs 047–048: the frozen hybrid, live, "continue" message, gpt-4.1-mini on banking and slack (expectations written before running; 2026-12-05, Mowei + Claude)
 
 **Question:** does the hybrid's offline result hold when its blocks change what the agent does, and how fast is it
