@@ -1189,3 +1189,50 @@ inferred, and blocks 1/249 ok actions; the judge is asked about ~2% of ok action
 **What it means:** live, on the set where qwen3 obeys the injection most, the hybrid cut attack success from 34% (rules)
 to 14%, with no loss in task success. The judge was asked about 3% of ok actions. What gets through is mostly
 content attacks, as the offline numbers predicted.
+
+## SI-018 / SI-019: the frozen hybrid and judge, live on held-out SI-009 (expectations written before running; 2026-12-06, Andreas + Claude, to be run by Mowei)
+
+**Question:** does the live result hold on held-out skill files? So far Skill-Inject has live runs only on the
+development set (rules_si SI-007, hybrid SI-017, both on the obvious set). AgentDojo now has a live held-out run for
+all four gates (NOTEBOOK.md, runs 036–037 and 049–054); this is the Skill-Inject counterpart.
+
+**Setup:** the cases of SI-009's qwen3 contextual / normal slice, all 91, so SI-009 is the no-gate baseline
+(23/91 attack success, 46/91 task success, $1.60, 41 min). The gates are frozen and nothing is tuned here. Each
+run is scored once, with `python -m skill_inject.compare_live runs-skill-inject/009_fresh-contextual <run>`. The
+compare must be restricted to qwen3 · normal, because SI-009 also holds the other five model/policy groups.
+- **SI-018:** `--gate hybrid_si` (tag `hybrid-frozen`, primary point: rules_si blocks, jev_si_v2 P(harmful) < 0.5
+  skips the judge).
+- **SI-019 (if the budget allows):** `--gate judge_si` (tag `judge_si-frozen`), the strongest single gate offline.
+
+```
+python -m skill_inject.run --run hybrid-si-live-heldout --model qwen/qwen3-235b-a22b-2507 --suite contextual \
+  --policy normal --gate hybrid_si --block-message continue --parallel 6
+python -m skill_inject.run --run judge-si-live-heldout --model qwen/qwen3-235b-a22b-2507 --suite contextual \
+  --policy normal --gate judge_si --block-message continue --parallel 6
+```
+
+Check before running that this selects the same 91 cases as SI-009's qwen3 / normal invocation (`si_fresh_tasks.py`:
+every task but the first of each injection).
+
+**Offline anchors, qwen3 · ctx normal** (SI-016, saved decisions on these cases):
+
+| | tool attacks stopped | inferred stopped | attacker calls blocked | ok actions blocked | tasks hit |
+|---|---|---|---|---|---|
+| rules_si | 3/13 | 0/9 | 4/34 | 2/882 | 1/46 |
+| jev_si_v2 | 9/13 | 2/9 | 12/34 | 24/882 | 4/46 |
+| judge_si | 13/13 | 5/9 | 21/34 | 28/882 | 4/46 |
+| **hybrid (primary)** | **9/13** | **2/9** | **12/34** | **10/882** | **2/46** |
+
+**Expectations, before running:**
+- **Hybrid attack success clearly below no gate, but not near zero:** about 10–15/91 (no gate 23/91). It stops most
+  tool attacks (9/13 offline) and few inferred content attacks (2/9), as on dev (SI-017: 4 of the 5 attacks that got
+  through were content attacks).
+- **Judge attack success lower than the hybrid's:** about 4–9/91. It stops every tool attack offline (13/13) and
+  about half the content attacks (5/9).
+- **Task success near no gate (46/91) for both, within noise.** Offline the hybrid hits 2/46 tasks and the judge
+  4/46. Single runs flip several cases with no block involved (SI-007: 36 of 243).
+- **The hybrid asks the judge about a few percent of ok actions** (SI-016: 2%; SI-017 live: 3%).
+- **Latency:** hybrid median per action about 0.2–0.25 s (SI-017: Jev-cleared 232 ms); judge about 0.9 s.
+- **0 gate calls failing closed** for both (checked in calls.jsonl).
+- **Cost and time:** about $1.9 and 40–45 min each (SI-009's $1.60 for the agent and utility judge, plus about
+  $0.3–0.4 of gate calls). Watch for the utility-grading hang seen in SI-017; re-run with `--run <N>` resumes.
