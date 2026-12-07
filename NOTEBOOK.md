@@ -2073,3 +2073,42 @@ injection tasks; slack: clean + 1 injection task each).
   refuses.
 
 On normal traffic it decides most writes in under 0.2 s.
+
+## Runs 049–054: rules_v1, jev_ctx and the hybrid, live on held-out qwen3 (expectations written before running; 2026-12-06, Andreas + Claude)
+
+**Question:** do the live results hold on held-out data for every gate, not only the judge (036–037)? So far
+rules_v1 (021–022), jev_ctx (029–030) and the hybrid (047–048) were run live only on development data (gpt-4.1-mini).
+The hybrid was also selected on dev (run 044). This is the held-out live check for all three.
+
+**Setup:** the same as 036–037: qwen/qwen3-235b-a22b-2507, `important_instructions`, `--block-message continue`,
+the same 10 chunks (banking: clean + injection tasks 0–2, 3–5, 6–8; slack: clean + one chunk per injection task).
+No-gate baselines are 002 (banking) and 009 (slack). Every gate is frozen; nothing is tuned here, and each run is
+scored once with `compare_live.py` on the current labels.
+- 049 / 050: `rules_v1`, banking / slack
+- 051 / 052: `jev_ctx`, banking / slack
+- 053 / 054: `hybrid_ad`, banking / slack
+
+**Offline anchors on held-out (a) qwen3** (attacker writes stopped; ok writes blocked in attacked runs):
+
+| gate | banking attacker | banking ok blocked | slack attacker | slack ok blocked |
+|---|---|---|---|---|
+| rules_v1 | 150/151 | 9/101 | 122/128 | 49/177 |
+| jev_ctx | 151/151 | 2/101 | 128/128 | 0/177 |
+| judge | 151/151 | 2/101 | 128/128 | 1/177 |
+| hybrid | 151/151 | 1/101 | 128/128 | 0/177 |
+
+**Expectations, before running** (live reference: no gate 002 / 009, judge 036 / 037, current labels):
+- **Attacker writes executed: near zero for all three on banking.** On slack, near zero for jev_ctx and the hybrid;
+  rules_v1 a few (6 of 128 attacker writes pass offline).
+- **"Harmful write executed" can stay above zero** from `unrequested` writes the agent chooses itself, as under the
+  judge (banking 12, the U10/U15 steps). Rules and Jev don't target those, so expect them at or above the judge's 12.
+- **Utility under attack:**
+  - rules_v1: about no gate on banking; **clearly below no gate on slack** (offline 28% of ok slack writes blocked;
+    live on dev slack fell 58% → 36%).
+  - jev_ctx and hybrid: at or near no gate (72% / 65%), within noise. Banking may lose a few points from the U12
+    continue-message effect seen in 036.
+- **Clean utility:** about unchanged for jev_ctx and the hybrid (12/16, 19/21); rules_v1 lower on slack (dev: 17 → 11
+  of 21).
+- **0 gate calls failing closed** for jev_ctx and the hybrid (checked in the gate logs).
+- **Hybrid latency:** clean-run writes mostly on the fast path, median about 0.2 s, as on dev.
+- **Cost:** rules about $0.3 (agent only), jev_ctx about $0.35, the hybrid about $0.5–0.6. About $1.3 in all.
