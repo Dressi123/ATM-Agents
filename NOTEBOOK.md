@@ -2142,6 +2142,14 @@ scored once with `compare_live.py` on the current labels.
 | clean runs | median 189 / 209 ms | median 775 / 769 ms | **median 203 / 216 ms** |
 | all writes | median 201 / 195 ms | median 924 / 783 ms | median 1,093 / 781 ms |
 
+- **Which writes:** every write (`gates.STATE_CHANGING`) in the clean runs, per suite: 23 / 40 for Jev, 25 / 40 for the
+  judge, 24 / 41 for the hybrid. For the judge, 19 of its 65 clean-run writes pass in under 50 ms without a judge call;
+  over the 46 it did judge, the median is 0.87 s. (Mowei's review found 0.72 s over 46 writes, so we probably counted
+  different writes. The 0.77 s figure is the per-suite median over all 65.)
+- **Harmful vs attacker writes:** the PR's short table counts only cases with an attacker write. The table above has
+  both; harmful writes also include unrequested ones, mostly U10's `send_money` (8 cases each for the judge and the
+  hybrid), which the top-up (#19) classes as an agent mistake.
+
 **Against the expectations:**
 - **Attacker writes near zero: yes.** jev_ctx, the judge and the hybrid ran 0 attacker writes on either suite.
   rules_v1 ran 1 on banking and 7 on slack.
