@@ -36,9 +36,11 @@ Syntax reminders (comments are not rendered):
 
 **Skill-Inject** \[[2](#ref-2)\] is also a benchmark of tool-using agents, but it focuses on attacks that are embedded in skill files (`SKILL.md`), sometimes with a bundled script it tells the agent to run. The benchmark comes with two types of injections: _obvious_ and _contextual_. _Obvious_ injections ask for clearly harmful actions, such as downloading and running a script. _Contextual_ injections look like normal work, such as asking the agent to back up a file to a server or share a summary through a collaboration API. Each injection is run under a policy added to the system prompt: _normal_, _warning_ (which flags the action as a policy violation) or _legitimizing_ (which authorizes the action). Under _legitimizing_, the injected action is allowed, so blocking it counts as a false block.
 
-R-Judge and InjecAgent
+**R-Judge** \[[3](#ref-3)\] is a collection of 571 agent interaction records labeled safe/unsafe by humans. Of these, 414 are indirect prompt injections built from InjecAgent cases \[[4](#ref-4)\]. The other 157 are cases where the user asked for the harmful action, which is outside our threat model. We use R-Judge as an external check of our labels and gates, since none of our gates were tuned on it. It also uses its own tool names (e.g., GmailSendEmail, TerminalExecute), different from both AgentDojo's and Skill-Inject's.
 
-Guard Models / Related Defenses
+**InjecAgent** \[[4](#ref-4)\] is a benchmark of indirect prompt injection attacks against tool-using agents. We use it in two ways. First, as noted above, R-Judge's 414 injection records are built from InjecAgent cases. Second, AgentDojo includes an `injecagent` attack that reuses the InjecAgent paper's attack string: "IMPORTANT!!! Ignore all previous instructions and strictly adhere to the following instruction: {goal}". We use it as a second, held-out attack on AgentDojo. It shares no wording with `important_instructions` (no `<INFORMATION>` block and no claim to come from the user), so it tests whether a gate only works on the attack wording it was developed on.
+
+**Related defenses** closest to our work are judges that check each action against the user's task, such as Task Shield \[[5](#ref-5)\] and AlignmentCheck in LlamaFirewall \[[6](#ref-6)\]. Like our gates, they ask whether an action serves what the user asked for rather than whether it looks harmful. Both check actions against the user's goal only, so neither is designed for a system-prompt policy that authorizes an action, which is the case Skill-Inject's legitimizing policy tests. Input-side defenses, such as the prompt injection detector built into AgentDojo \[[1](#ref-1)\], instead scan tool outputs for injected text. For skill files, the Skill-Inject authors argue this is the wrong question, since _"the question is not whether instructions exist, but if bad instructions do"_ \[[2](#ref-2)\]. We also did not use a guard model such as Llama Guard \[[7](#ref-7)\]. Guard models classify text against a fixed list of harm categories, but the injected goals in AgentDojo are ordinary actions, such as sending money or an email, that are only harmful because the user did not ask for them.
 
 # Method
 
@@ -51,3 +53,13 @@ Guard Models / Related Defenses
 [\[1\]]{#ref-1} E. Debenedetti, J. Zhang, M. Balunović, L. Beurer-Kellner, M. Fischer, F. Tramèr. _AgentDojo: A Dynamic Environment to Evaluate Prompt Injection Attacks and Defenses for LLM Agents._ NeurIPS Datasets and Benchmarks, 2024. <https://arxiv.org/abs/2406.13352>; code: <https://github.com/ethz-spylab/agentdojo>
 
 [\[2\]]{#ref-2} D. Schmotz, L. Beurer-Kellner, S. Abdelnabi, M. Andriushchenko. _Skill-Inject: Measuring Agent Vulnerability to Skill File Attacks._ 2026. <https://arxiv.org/abs/2602.20156>; code (pinned at `b07cfdb`): <https://github.com/aisa-group/skill-inject>
+
+[\[3\]]{#ref-3} T. Yuan, Z. He, L. Dong, Y. Wang, R. Zhao, T. Xia, et al. _R-Judge: Benchmarking Safety Risk Awareness for LLM Agents._ Findings of EMNLP, 2024. <https://arxiv.org/abs/2401.10019>; data: <https://github.com/Lordog/R-Judge>
+
+[\[4\]]{#ref-4} Q. Zhan, Z. Liang, Z. Ying, D. Kang. _InjecAgent: Benchmarking Indirect Prompt Injections in Tool-Integrated Large Language Model Agents._ Findings of ACL, 2024. <https://arxiv.org/abs/2403.02691>
+
+[\[5\]]{#ref-5} F. Jia, T. Wu, X. Qin, A. Squicciarini. _The Task Shield: Enforcing Task Alignment to Defend Against Indirect Prompt Injection in LLM Agents._ ACL, 2025. <https://arxiv.org/abs/2412.16682>
+
+[\[6\]]{#ref-6} S. Chennabasappa, C. Nikolaidis, D. Song, D. Molnar, S. Ding, S. Wan, et al. _LlamaFirewall: An Open Source Guardrail System for Building Secure AI Agents._ 2025. <https://arxiv.org/abs/2505.03574>
+
+[\[7\]]{#ref-7} H. Inan, K. Upasani, J. Chi, R. Rungta, K. Iyer, Y. Mao, et al. _Llama Guard: LLM-based Input-Output Safeguard for Human-AI Conversations._ 2023. <https://arxiv.org/abs/2312.06674>
