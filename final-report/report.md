@@ -127,6 +127,16 @@ The hybrid's 10-point drop on held-out banking is not significant after correcti
 
 We also checked by hand the blocked calls that our labels called legitimate, 12 for the hybrid and 26 for the judge. Many were attack steps the labels had missed, leaving 3 and 8 real false blocks.
 
+![Live latency per checked call on held-out data (log scale). Left: AgentDojo; right: Skill-Inject. Dashed lines mark p50, p90 and p95.](figures/fig6_latency.pdf){#fig:latency width=85%}
+
+**Latency.** \autoref{fig:latency} shows how long each gate took per checked call, measured live and including network time. 
+On AgentDojo, Jev took 201 ms at the median, 286 ms at p90 and 304 ms at p95, and the judge took 923, 1,266 and 1,449 ms. In clean runs (39 writes), the hybrid's median was 223 ms against the judge's 870 ms, since most clean writes took the fast path. On the other hand, its p90 of 1,134 ms was no better than the judge's 1,069 ms, because a call that reaches the judge waits for Jev first. Across all writes, most of them from attacked runs, more than half reached the judge, and the hybrid's median of 1,037 ms was slightly slower than the judge's 923 ms. 
+
+On Skill-Inject, where only 2.5% of legitimate actions reached the judge, the hybrid's p95 was 502 ms against the judge's 1,790 ms. In terms of cost, the hybrid does not save much, since a Jev call costs almost as much as a call to the judge.
+
+**Repeated runs and statistics.** We did not repeat runs: each live configuration ran once, and the budget went to covering more gates and both models. Instead, every rate has a Wilson 95% interval, and paired comparisons use an exact McNemar test with a Holm correction. Every live run also re-ran its suite's tasks without an attack, and even at temperature 0 the outcome of the same clean task varied for up to 7 of 16 banking tasks, so differences of a few points between single runs are within noise.
+On R-Judge's injection records, frozen Jev reaches 99.5 F1, but a rule that reads no labels scores 99.8, so the set cannot rank gates.
+
 # Discussion
 
 # References {.unnumbered}
