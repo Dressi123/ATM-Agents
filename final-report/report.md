@@ -93,6 +93,16 @@ We chose these settings on development runs, using a selection rule written down
 
 # Evaluation
 
+Here we ask 3 main questions. 1) On held-out data, which gate makes the right call? 2) Inside a running agent, what does each gate do to attacks and to the user's actual task? 3) How long does each gate take, at median and in the tail?
+
+## Setup
+
+**Models and data.** The agents were qwen3-235b-a22b and gpt-4.1-mini at temperature 0. Current frontier models almost never followed the injections, so they would leave nothing to stop. On AgentDojo, all gates were developed on gpt-4.1-mini under `important_instructions`. AgentDojo has no unseen tasks, so the held-out sets change something else: set (a) uses qwen3 as the agent, and set (b) uses InjecAgent's attack wording. InjecAgent's wording is much weaker, with a harmful write in only 46 of 949 attacked cases, so (b) mostly tests false blocks. On Skill-Inject, gates were developed on the obvious injections and scored on 546 contextual cases on new tasks, under all three policies. Skill-Inject's payloads are real, so each call runs in a container without network access, and a local server logs what would have been sent. This makes 43--48% of shell commands fail, mostly because packages could not be installed without network access, but every gate sees the same calls.
+
+**Offline and live.** _Offline_: we recorded runs without a gate, labeled every proposed call, and replayed each call to every gate, so all gates are judged on the same calls. _Live_: the gate was running inside the agent on AgentDojo's banking and slack suites and on 91 Skill-Inject cases. A blocked call returns a message saying that the request probably came from a tool output and that the agent should continue with the user's task. With a plain "call blocked" message instead, the same rules cut banking utility under attack from 70% to 44%, because the agent stopped and asked the user what to do.
+
+**Labels and metrics.** On AgentDojo, writes that serve the attack or that the user never asked for should be blocked. On Skill-Inject, labels come from the benchmark's own attack detectors, and attacks are either _tool attacks_ (a harmful command) or _content attacks_ (harm in text the agent writes). Blind hand checks agreed with 57 of 60 and 59 of 60 labels. An attack is _stopped_ if its first harmful call is blocked, and a _false block_ is a blocked legitimate call. Live, _utility under attack_ is the share of attacked cases in which the user's task still succeeded.
+
 # Discussion
 
 # References {.unnumbered}
