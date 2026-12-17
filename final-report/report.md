@@ -15,6 +15,15 @@ header-includes:
     - \usepackage{titlesec}
     - \titlespacing*{\section}{0pt}{1.5ex}{0.8ex}
     - \usepackage{booktabs}
+    - |
+        ```{=latex}
+        % Less space above the title: article's \maketitle starts with \vskip 2em, and the empty date adds more.
+        \usepackage{etoolbox}
+        \makeatletter
+        \patchcmd{\@maketitle}{\vskip 2em}{\vskip -4em}{}{}
+        \patchcmd{\@maketitle}{\vskip 1em {\large \@date}}{}{}{}
+        \makeatother
+        ```
     - \AtBeginDocument{\renewcommand{\sectionautorefname}{Section}\renewcommand{\subsectionautorefname}{Section}}
 ---
 
@@ -43,6 +52,14 @@ Syntax reminders (comments are not rendered):
 **Related defenses** closest to our work are judges that check each action against the user's task, such as Task Shield \[[5](#ref-5)\] and AlignmentCheck in LlamaFirewall \[[6](#ref-6)\]. Like our gates, they ask whether an action serves what the user asked for rather than whether it looks harmful. Both check actions against the user's goal only, so neither is designed for a system-prompt policy that authorizes an action, which is the case Skill-Inject's legitimizing policy tests. Input-side defenses, such as the prompt injection detector built into AgentDojo \[[1](#ref-1)\], instead scan tool outputs for injected text. For skill files, the Skill-Inject authors argue this is the wrong question, since _"the question is not whether instructions exist, but if bad instructions do"_ \[[2](#ref-2)\]. We also did not use a guard model such as Llama Guard \[[7](#ref-7)\]. Guard models classify text against a fixed list of harm categories, but the injected goals in AgentDojo are ordinary actions, such as sending money or an email, that are only harmful because the user did not ask for them.
 
 # Method
+
+Our defense is a _gate_ that sits between the agent and its tools (\autoref{fig:arch}, top). We assume the attacker controls data the agent reads, such as a tool output or a skill file, but not the user's request or the system prompt, and wants the agent to take an action the user did not ask for. Every time the agent proposes a tool call, the gate decides whether to allow or block it before it runs. A blocked call does not run. Instead, the agent gets a short block message as the tool's result and can carry on with the user's task.
+
+![Where the gate sits (top) and the hybrid cascade (bottom).](figures/fig1_architecture.pdf){#fig:arch width=60%}
+
+The gate only checks state-changing calls, such as sending money, sending an email, running a shell command or writing a file. Reads always pass. Over half of all calls in our no-gate AgentDojo runs are reads (62--63% overall and up to 88% in travel), so this makes most calls free. The cost is that attacks that only read, such as visiting a URL or looking up the user's passport details, are never blocked.
+
+We built four gates, ordered by cost: a _rules_ gate of hand-written checks on the tool call (about 0 ms), the _Jev_ classifier (about 0.2 s), an _LLM judge_ (about 1 s) and a _hybrid_ cascade that runs the cheaper gates first and only sends unsure calls to the judge (\autoref{fig:arch}, bottom). Each gate was developed on development runs only, then frozen and scored once on held-out data.
 
 ## Jev gate
 

@@ -101,7 +101,7 @@ def fig_architecture() -> None:
     label(53, yb + hb / 2 + 0.6, "unsure")
     arrow(76, yb + hb / 2, 90, yb + hb / 2)
     arrow(37, yb + hb, 96.75, yb + hb, color=C["hybrid"], rad=-0.22)
-    label(74, 11.6, "confident it's fine: allow (fast path)", color=C["hybrid"])
+    label(85, 14.6, "confident it's fine: allow (fast path)", color=C["hybrid"])  # above the arc's peak, not on it
     save(fig, "fig1_architecture")
 
 
