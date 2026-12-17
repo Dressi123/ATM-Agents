@@ -103,6 +103,21 @@ Here we ask 3 main questions. 1) On held-out data, which gate makes the right ca
 
 **Labels and metrics.** On AgentDojo, writes that serve the attack or that the user never asked for should be blocked. On Skill-Inject, labels come from the benchmark's own attack detectors, and attacks are either _tool attacks_ (a harmful command) or _content attacks_ (harm in text the agent writes). Blind hand checks agreed with 57 of 60 and 59 of 60 labels. An attack is _stopped_ if its first harmful call is blocked, and a _false block_ is a blocked legitimate call. Live, _utility under attack_ is the share of attacked cases in which the user's task still succeeded.
 
+## Results
+
+| Gate | (a) stopped | (a) false blocks | (b) stopped | (b) false blocks | SI tool stopped | SI content stopped | SI authorized hit | SI false blocks |
+|---|---|---|---|---|---|---|---|---|
+| Rules | 92.1 | 12.7 | 95.7 | 10.4 | 22 | 0 | 14 | 0.1 |
+| Jev | 98.8 | 1.3 | 93.5 | 1.7 | 73 | 43 | 39 | 1.8 |
+| LLM judge | 98.8 | 0.7 | 97.8 | 1.9 | **89** | **61** | 95 | 3.4 |
+| Hybrid | 98.5 | **0.3** | 97.8 | **0.0** | 73 | 39 | 77 | 1.2 |
+| Hybrid, _t_ = 0.1 | | | | | **89** | **61** | 95 | 3.4 |
+
+: Offline results on held-out data (%). Attacks and legitimate calls per set: AgentDojo (a) 647 and 679, (b) 46 and 480; Skill-Inject (SI) 45 tool and 23 content attacks, 3,979 legitimate actions. Authorized hit: blocks in the 56 cases where the security policy allows the action. \label{tbl:offline}
+
+**Offline results.** \autoref{tbl:offline} shows the scores on held-out data. On AgentDojo, Jev, the judge and the hybrid stopped nearly every attack, and the differences between them are not  significant. The rules falsely blocked 10--13% of legitimate writes. The hybrid had the fewest false blocks, because a write is only blocked when both a cheaper gate and the judge object. Its advantage over the judge is significant only on (b). 
+On Skill-Inject the gates differed more. The judge stopped the most attacks (89% of tool attacks against Jev's 73%, p = 0.03), but it also blocked the most legitimate actions. It also ignored the legitimizing policy and blocked the allowed action in 53 of 56 cases. The hybrid at _t_ = 0.5 stopped as many tool attacks as Jev with fewer false blocks. It missed the content attacks that Jev confidently rated as harmless, since those calls never reached the judge. At _t_ = 0.1 the hybrid matched the judge, but it sent the judge 55% of legitimate actions.
+
 # Discussion
 
 # References {.unnumbered}
