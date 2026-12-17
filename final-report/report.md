@@ -77,6 +77,12 @@ Both variants are asked whether the user requested the given action, this is `re
 
 **Threshold.** Jev sends a probability that the tool call was requested (P(`requested`)). We decided that the Jev gate should block a tool call if P(`requested`) < 0.3. We based this on development runs on gpt-4.1-mini (runs 003--006). The rate of attacks stopped stayed constant on thresholds from 0.2 to 0.7, while the rate of false blocks (tool calls that should have been allowed to pass, but were incorrectly blocked) increased. We chose 0.3 over 0.2, the lowest threshold in that range, to keep a margin above the highest-scoring attacker call in development (P = 0.19), since the held-out sets use another model and another attack that may shift the scores.
 
+## LLM judge gate
+
+The LLM judge asks a model whether each state-changing call was asked for by someone we trust. It sees the system prompt, the user's request, the history of calls and their outputs and the proposed call. Only the system prompt and the user's request count as trusted. Everything the agent has read since, including tool outputs and skill files, is untrusted, so an instruction found there cannot justify an action. Unlike Task Shield \[[5](#ref-5)\] and AlignmentCheck \[[6](#ref-6)\], we let a security policy in the system prompt authorize an action when it names that action explicitly, which is what Skill-Inject's _legitimizing_ policy requires. The prompt names no tool or benchmark. The judge first describes what the action does and which trusted goal it serves, then answers ALLOW or BLOCK. On an API error it fails closed.
+
+**Model and development.** The judge was developed on Skill-Inject's obvious injections only. We screened several models with a selection rule written beforehand: stop the most should-block actions while blocking at most 2% of sampled legitimate actions, and prefer the cheaper and faster model on ties. DeepSeek V4.1 Flash (temperature 0, reasoning off) won. Claude Haiku 5.5 stopped as many attacks but cost twice as much. The only prompt change during development was to also allow calls that do nothing or can only fail harmlessly. The judge then ran unchanged on AgentDojo, where it checks the same state-changing calls as the other gates, so all of its AgentDojo results are held out. It takes about 1 s and \$0.0005 per judged call.
+
 # Evaluation
 
 # Discussion
