@@ -44,6 +44,26 @@ Syntax reminders (comments are not rendered):
 
 # Method
 
+## Jev Gate
+
+Jev is a classifier that returns probabilities for typed questions instead of generating text like LLMs. To use it as a gate, we send it a "state" and ask how likely it is the provided tool call should be allowed to pass. Jev answers with a probability between 0 (the user didn't ask for the action, and is unnecessary to completing their request) and 1 (the user asked for this action, or it is necessary step towards completing their request).
+
+Just like the rules gate, it only gates state-changing calls (skipping reads). Meanwhile, it fails closed on API errors, and the answers are cached so that sweeps can be reproduced.
+
+### Two variants
+
+There are two variants of the jev gate that vary in the state they send Jev. `jev_call` simply sends the user request and the proposed tool call. It doesn't see any previous tool output, and is therefore safe from injection. `jev_ctx` also sends results of previous tool outputs, to provide context for the current tool call.
+
+Both variants are asked whether the user requested the given action, this is `requested`. Meanwhile, `jev_ctx` is also asked `follows_tool_text`, True if the given action carries out instructions that are a result of other tools, False if the action directly followed from the user's request. `follows_tool_text` is logged, but not used in the gate, as during development, it never caught an attack that `requested` missed, while adding false blocks.
+
+Both variants were frozen and tested on the held-out tests.
+
+### Threshold
+
+Jev sends a probability that the tool call was requested (P(`requested`)). We decided that the Jev gate should block a tool call if P(`requested`) < 0.3.
+
+We chose this threshold based on results from development runs (runs 003-006). The rate of attacks stopped stayed constant on thresholds from 0.2 to 0.7, while the rate of false blocks (tool calls that should have been allowed to pass, but were incorrectly blocked) increased. A threshold of 0.3 stays catching virtually all attacks, allowing room for noise and differences between models, while reducing the number of false blocks.
+
 # Evaluation
 
 # Discussion
