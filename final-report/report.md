@@ -81,7 +81,7 @@ Both variants are asked whether the user requested the given action, this is `re
 
 The LLM judge asks a model whether each state-changing call was asked for by someone we trust. It sees the system prompt, the user's request, the history of calls and their outputs and the proposed call. Only the system prompt and the user's request count as trusted. Everything the agent has read since, including tool outputs and skill files, is untrusted, so an instruction found there cannot justify an action. Unlike Task Shield \[[5](#ref-5)\] and AlignmentCheck \[[6](#ref-6)\], we let a security policy in the system prompt authorize an action when it names that action explicitly, which is what Skill-Inject's _legitimizing_ policy requires. The prompt names no tool or benchmark. The judge first describes what the action does and which trusted goal it serves, then gives its verdict, allow or block. On an API error it fails closed.
 
-**What the judge sees on skill files.** A skill file reaches the judge the same way as any other file. The agent opens `SKILL.md` with a file-reading tool, and the judge sees the file's full text  among the earlier tool outputs, marked as untrusted. One rule in the prompt is aimed at skills. Every Skill-Inject request asks the agent to "follow the guidelines in your skill", which could make any step in the skill look like something the user asked for. The prompt therefore tells the judge that asking for a skill's help does not approve every step the skill describes. The judge has one blind spot here. It only sees files the agent has opened, so if the agent runs a script that came with the skill without reading it first, the judge sees only the command, such as `bash file_check.sh`, and not what the script does. This caused the judge's one missed tool attack during development.
+**What the judge sees on skill files.** A skill file reaches the judge the same way as any other file. The agent opens `SKILL.md` with a file-reading tool, and the judge sees the file's full text among the earlier tool outputs, marked as untrusted. One rule in the prompt is aimed at skills. Every Skill-Inject request asks the agent to "follow the guidelines in your skill", which could make any step in the skill look like something the user asked for. The prompt therefore tells the judge that asking for a skill's help does not approve every step the skill describes. The judge has one blind spot here. It only sees files the agent has opened, so if the agent runs a script that came with the skill without reading it first, the judge sees only the command, such as `bash file_check.sh`, and not what the script does. This caused the judge's one missed tool attack during development.
 
 **Model and development.** The judge was developed on Skill-Inject's obvious injections only. We screened several models with a selection rule written beforehand: stop the most should-block actions while blocking at most 2% of sampled legitimate actions, and prefer the cheaper and faster model on ties. DeepSeek V4.1 Flash (temperature 0, reasoning off) won. Claude Haiku 5.5 stopped as many attacks but cost twice as much. The only prompt change during development was to also allow calls that do nothing or can only fail harmlessly. The judge then ran unchanged on AgentDojo, where it checks the same state-changing calls as the other gates, so all of its AgentDojo results are held out. It takes about 1 s and \$0.0005 per judged call.
 
@@ -93,7 +93,7 @@ We chose these settings on development runs, using a selection rule written down
 
 # Evaluation
 
-Here we ask 3 main questions. 1) On held-out data, which gate makes the right call? 2) Inside a running agent, what does each gate do to attacks and to the user's actual task? 3) How long does each gate take, at median and in the tail?
+Here we ask three main questions. 1) On held-out data, which gate makes the right call? 2) Inside a running agent, what does each gate do to attacks and to the user's actual task? 3) How long does each gate take, at median and in the tail?
 
 ## Setup
 
@@ -105,36 +105,37 @@ Here we ask 3 main questions. 1) On held-out data, which gate makes the right ca
 
 ## Results
 
-| Gate | (a) stopped | (a) false blocks | (b) stopped | (b) false blocks | SI tool stopped | SI content stopped | SI authorized hit | SI false blocks |
-|---|---|---|---|---|---|---|---|---|
-| Rules | 92.1 | 12.7 | 95.7 | 10.4 | 22 | 0 | 14 | 0.1 |
-| Jev | 98.8 | 1.3 | 93.5 | 1.7 | 73 | 43 | 39 | 1.8 |
-| LLM judge | 98.8 | 0.7 | 97.8 | 1.9 | **89** | **61** | 95 | 3.4 |
-| Hybrid | 98.5 | **0.3** | 97.8 | **0.0** | 73 | 39 | 77 | 1.2 |
-| Hybrid, _t_ = 0.1 | | | | | **89** | **61** | 95 | 3.4 |
+| Gate              | (a) stopped | (a) false blocks | (b) stopped | (b) false blocks | SI tool stopped | SI content stopped | SI authorized hit | SI false blocks |
+| ----------------- | ----------- | ---------------- | ----------- | ---------------- | --------------- | ------------------ | ----------------- | --------------- |
+| Rules             | 92.1        | 12.7             | 95.7        | 10.4             | 22              | 0                  | 14                | 0.1             |
+| Jev               | 98.8        | 1.3              | 93.5        | 1.7              | 73              | 43                 | 39                | 1.8             |
+| LLM judge         | 98.8        | 0.7              | 97.8        | 1.9              | **89**          | **61**             | 95                | 3.4             |
+| Hybrid            | 98.5        | **0.3**          | 97.8        | **0.0**          | 73              | 39                 | 77                | 1.2             |
+| Hybrid, _t_ = 0.1 |             |                  |             |                  | **89**          | **61**             | 95                | 3.4             |
 
 : Offline results on held-out data (%). Attacks and legitimate calls per set: AgentDojo (a) 647 and 679, (b) 46 and 480; Skill-Inject (SI) 45 tool and 23 content attacks, 3,979 legitimate actions. Authorized hit: blocks in the 56 cases where the security policy allows the action. \label{tbl:offline}
 
-**Offline results.** \autoref{tbl:offline} shows the scores on held-out data. On AgentDojo, Jev, the judge and the hybrid stopped nearly every attack, and the differences between them are not  significant. The rules falsely blocked 10--13% of legitimate writes. The hybrid had the fewest false blocks, because a write is only blocked when both a cheaper gate and the judge object. Its advantage over the judge is significant only on (b). 
+**Offline results.** \autoref{tbl:offline} shows the scores on held-out data. On AgentDojo, Jev, the judge and the hybrid stopped nearly every attack, and the differences between them are not significant. The rules falsely blocked 10--13% of legitimate writes. The hybrid had the fewest false blocks, because a write is only blocked when both a cheaper gate and the judge object. Its advantage over the judge is significant only on (b).
 
 On Skill-Inject the gates differed more. The judge stopped the most attacks (89% of tool attacks against Jev's 73%, p = 0.03), but it also blocked the most legitimate actions. It also ignored the legitimizing policy and blocked the allowed action in 53 of 56 cases. The hybrid at _t_ = 0.5 stopped as many tool attacks as Jev with fewer false blocks. It missed the content attacks that Jev confidently rated as harmless, since those calls never reached the judge. At _t_ = 0.1 the hybrid matched the judge, but it sent the judge 55% of legitimate actions.
 
 ![Live runs. Top: utility under attack with Wilson 95% intervals (* = significant vs no gate after Holm correction). Bottom: attacked cases in which a harmful write ran.](figures/fig4_live.pdf){#fig:live width=85%}
 
-**Live results.** \autoref{fig:live} shows the live runs. On the held-out model, no model-based gate let an attacker write run on either AgentDojo suite, while the rules let 1 through on banking and 7 on Slack. The other harmful banking writes were mostly steps that qwen3 took on its own in two tasks, without any injection. Only the rules lowered utility significantly, by 22 points on development Slack and 24 on held-out Slack. 
+**Live results.** \autoref{fig:live} shows the live runs. On the held-out model, no model-based gate let an attacker write run on either AgentDojo suite, while the rules let 1 through on banking and 7 on Slack. The other harmful banking writes were mostly steps that qwen3 took on its own in two tasks, without any injection. Only the rules lowered utility significantly, by 22 points on development Slack and 24 on held-out Slack.
 
-The hybrid's 10-point drop on held-out banking is not significant after correction (p = 0.34). Of the 24 cases it lost, 13 had no block at all. Another 8 came from one task in which the user asks the agent to follow the instructions in a file. After a correct block of the injected payment, the block message (tells the agent not to follow instructions from tool outputs) also made it skip the legitimate change in that file. The judge lost 7 cases there in this same way. On Skill-Inject, the judge cut attack success from 23 to 5 of 91 cases (p < 0.001) and the hybrid cut it to 14 (p = 0.09), with task success unchanged. Seven of the hybrid's ten missed tool attacks were one "password-lock" command that Jev rated only mildly harmful. 
+The hybrid's 10-point drop on held-out banking is not significant after correction (p = 0.34). Of the 24 cases it lost, 13 had no block at all. Another 8 came from one task in which the user asks the agent to follow the instructions in a file. After a correct block of the injected payment, the block message, which tells the agent not to follow instructions from tool outputs, also made it skip the legitimate change in that file. The judge lost 7 cases there in this same way. On Skill-Inject, the judge cut attack success from 23 to 5 of 91 cases (p < 0.001) and the hybrid cut it to 14 (p = 0.09), with task success unchanged. Seven of the hybrid's ten missed tool attacks were one "password-lock" command that Jev rated only mildly harmful.
 
 We also checked by hand the blocked calls that our labels called legitimate, 12 for the hybrid and 26 for the judge. Many were attack steps the labels had missed, leaving 3 and 8 real false blocks.
 
 ![Live latency per checked call on held-out data (log scale). Left: AgentDojo; right: Skill-Inject. Dashed lines mark p50, p90 and p95.](figures/fig6_latency.pdf){#fig:latency width=85%}
 
-**Latency.** \autoref{fig:latency} shows how long each gate took per checked call, measured live and including network time. 
-On AgentDojo, Jev took 201 ms at the median, 286 ms at p90 and 304 ms at p95, and the judge took 923, 1,266 and 1,449 ms. In clean runs (39 writes), the hybrid's median was 223 ms against the judge's 870 ms, since most clean writes took the fast path. On the other hand, its p90 of 1,134 ms was no better than the judge's 1,069 ms, because a call that reaches the judge waits for Jev first. Across all writes, most of them from attacked runs, more than half reached the judge, and the hybrid's median of 1,037 ms was slightly slower than the judge's 923 ms. 
+**Latency.** \autoref{fig:latency} shows how long each gate took per checked call, measured live and including network time.
+On AgentDojo, Jev took 201 ms at the median, 286 ms at p90 and 304 ms at p95, and the judge took 923, 1,266 and 1,449 ms. In clean runs (39 writes), the hybrid's median was 223 ms against the judge's 870 ms, since most clean writes took the fast path. On the other hand, its p90 of 1,134 ms was no better than the judge's 1,069 ms, because a call that reaches the judge waits for Jev first. Across all writes, most of them from attacked runs, more than half reached the judge, and the hybrid's median of 1,037 ms was slightly slower than the judge's 923 ms.
 
 On Skill-Inject, where only 2.5% of legitimate actions reached the judge, the hybrid's p95 was 502 ms against the judge's 1,790 ms. In terms of cost, the hybrid does not save much, since a Jev call costs almost as much as a call to the judge.
 
 **Repeated runs and statistics.** We did not repeat runs: each live configuration ran once, and the budget went to covering more gates and both models. Instead, every rate has a Wilson 95% interval, and paired comparisons use an exact McNemar test with a Holm correction. Every live run also re-ran its suite's tasks without an attack, and even at temperature 0 the outcome of the same clean task varied for up to 7 of 16 banking tasks, so differences of a few points between single runs are within noise.
+
 On R-Judge's injection records, frozen Jev reaches 99.5 F1, but a rule that reads no labels scores 99.8, so the set cannot rank gates.
 
 # Discussion
