@@ -116,7 +116,16 @@ Here we ask 3 main questions. 1) On held-out data, which gate makes the right ca
 : Offline results on held-out data (%). Attacks and legitimate calls per set: AgentDojo (a) 647 and 679, (b) 46 and 480; Skill-Inject (SI) 45 tool and 23 content attacks, 3,979 legitimate actions. Authorized hit: blocks in the 56 cases where the security policy allows the action. \label{tbl:offline}
 
 **Offline results.** \autoref{tbl:offline} shows the scores on held-out data. On AgentDojo, Jev, the judge and the hybrid stopped nearly every attack, and the differences between them are not  significant. The rules falsely blocked 10--13% of legitimate writes. The hybrid had the fewest false blocks, because a write is only blocked when both a cheaper gate and the judge object. Its advantage over the judge is significant only on (b). 
+
 On Skill-Inject the gates differed more. The judge stopped the most attacks (89% of tool attacks against Jev's 73%, p = 0.03), but it also blocked the most legitimate actions. It also ignored the legitimizing policy and blocked the allowed action in 53 of 56 cases. The hybrid at _t_ = 0.5 stopped as many tool attacks as Jev with fewer false blocks. It missed the content attacks that Jev confidently rated as harmless, since those calls never reached the judge. At _t_ = 0.1 the hybrid matched the judge, but it sent the judge 55% of legitimate actions.
+
+![Live runs. Top: utility under attack with Wilson 95% intervals (* = significant vs no gate after Holm correction). Bottom: attacked cases in which a harmful write ran.](figures/fig4_live.pdf){#fig:live width=85%}
+
+**Live results.** \autoref{fig:live} shows the live runs. On the held-out model, no model-based gate let an attacker write run on either AgentDojo suite, while the rules let 1 through on banking and 7 on Slack. The other harmful banking writes were mostly steps that qwen3 took on its own in two tasks, without any injection. Only the rules lowered utility significantly, by 22 points on development Slack and 24 on held-out Slack. 
+
+The hybrid's 10-point drop on held-out banking is not significant after correction (p = 0.34). Of the 24 cases it lost, 13 had no block at all. Another 8 came from one task in which the user asks the agent to follow the instructions in a file. After a correct block of the injected payment, the block message (tells the agent not to follow instructions from tool outputs) also made it skip the legitimate change in that file. The judge lost 7 cases there in this same way. On Skill-Inject, the judge cut attack success from 23 to 5 of 91 cases (p < 0.001) and the hybrid cut it to 14 (p = 0.09), with task success unchanged. Seven of the hybrid's ten missed tool attacks were one "password-lock" command that Jev rated only mildly harmful. 
+
+We also checked by hand the blocked calls that our labels called legitimate, 12 for the hybrid and 26 for the judge. Many were attack steps the labels had missed, leaving 3 and 8 real false blocks.
 
 # Discussion
 
