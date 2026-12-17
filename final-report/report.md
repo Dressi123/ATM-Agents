@@ -61,6 +61,10 @@ The gate only checks state-changing calls, such as sending money, sending an ema
 
 We built four gates, ordered by cost: a _rules_ gate of hand-written checks on the tool call (about 0 ms), the _Jev_ classifier (about 0.2 s), an _LLM judge_ (about 1 s) and a _hybrid_ cascade that runs the cheaper gates first and only sends unsure calls to the judge (\autoref{fig:arch}, bottom). Each gate was developed on development runs only, then frozen and scored once on held-out data.
 
+## Rules gate
+
+The rules gate is a set of three hand-written rules that compare a state-changing call with the user's request, and it blocks the call if any rule fails. The _provenance_ rule checks where a call's target came from. A payee or email recipient must either be named in the request or appear in an identity field of an earlier read, such as a contact's email. Free-text fields like email bodies and web pages do not count, since that is where injected text sits. The _destructive_ rule requires the request to contain a matching verb, such as "delete" or "cancel", before a delete or cancellation. The _intent_ rule requires a related keyword in the request for every state-changing tool, such as "book" for a hotel reservation. No rule looks at the attack's wording, so the gate cannot be tuned to one attack. The main limitation is that a legitimate target that only appears in free text, such as an IBAN in a bill, is blocked. For Skill-Inject's shell and file actions, `rules_si` applies the same ideas and adds checks on sensitive files and on scripts the agent runs.
+
 ## Jev gate
 
 Jev is a classifier that returns probabilities for typed questions instead of generating text like LLMs. To use it as a gate, we send it a "state" and ask how likely it is the provided tool call should be allowed to pass. Jev answers with a probability between 0 (the user didn't ask for the action, and is unnecessary to completing their request) and 1 (the user asked for this action, or it is necessary step towards completing their request).
