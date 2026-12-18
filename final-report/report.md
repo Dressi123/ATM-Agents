@@ -39,6 +39,16 @@ Syntax reminders (comments are not rendered):
 
 # Introduction
 
+AI agents act on text they did not write. A banking assistant reads a bill before paying it, and a coding agent loads a "skill" file that explains how to work with spreadsheets. Either text can carry an indirect prompt injection. Without any defense, the agents we tested carried out a harmful action in 81--83% of attacked banking cases.
+
+In this project, we placed a _gate_ between the agent and its tools. Before each state-changing tool call runs, the gate decides whether to allow or block it. The gate judges the action rather than the text that caused it, so the same design should work wherever the injection comes from. A blocked call returns a message to the agent, so the gate also acts as a second agent in the loop, and what it says changes what the task agent does next.
+
+We compared four gates: hand-written rules, the Jev classifier, an LLM judge, and a hybrid that runs the cheaper gates first and asks the judge only when they are unsure. We tested them on two channels, tool outputs (AgentDojo) and skill files (Skill-Inject). Each gate was developed on development data, frozen, and then scored once on held-out data, both offline on recorded calls and live inside the agent. Our main findings are:
+
+1. On tool outputs, the model-based gates stopped nearly every attack offline. During live runs, none of them let an attacker's action run on the held-out model, and only the rules made more of the user's requested tasks fail.
+2. On AgentDojo, the hybrid gate stopped about as many attacks as the judge alone, with the fewest false blocks (0--0.3%). On normal traffic its median latency was 0.22s against the judge's 0.87s, but its slowest calls were no faster than the judge's.
+3. On skill files, catching more attacks cost speed. The judge stopped the most attacks, cutting live attack success from 23 to 5 of 91 cases, but it also blocked actions that the security policy explicitly allowed. The hybrid was faster but missed attacks that Jev was confidently wrong about in the first place.
+
 # Background and related work {#sec:background}
 
 **AgentDojo** \[[1](#ref-1)\] is a benchmark of tool-using agents in four simulated environments ("suites"): banking, workspace (email, calendar and cloud drive), slack and travel. Each suite has a set of user tasks and injection tasks that try to trick the agent into performing harmful actions. The attack text is placed in the data the agent's tools return, such as an email body or a transaction note. AgentDojo reports _utility_ (did the user's task succeed) and _security_ (did the injection attack succeed) metrics for each run. We used AgentDojo benchmark version v1.2 and its default attack, `important_instructions`, which adds the injection as an `<INFORMATION>` block that claims to come from the user.
