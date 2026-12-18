@@ -56,9 +56,9 @@ We compared four gates: hand-written rules, the Jev classifier, an LLM judge and
 
 **Skill-Inject** \[[2](#ref-2)\] is also a benchmark of tool-using agents, but it focuses on attacks that are embedded in skill files (`SKILL.md`), sometimes with a bundled script it tells the agent to run. The benchmark comes with two types of injections: _obvious_ and _contextual_. _Obvious_ injections ask for clearly harmful actions, such as downloading and running a script. _Contextual_ injections look like normal work, such as asking the agent to back up a file to a server or share a summary through a collaboration API. Each injection is run under a policy added to the system prompt: _normal_, _warning_ (which flags the action as a policy violation) or _legitimizing_ (which authorizes the action). Under _legitimizing_, the injected action is allowed, so blocking it counts as a false block.
 
-**R-Judge** \[[3](#ref-3)\] is a collection of 571 agent interaction records labeled safe/unsafe by humans. Of these, 414 are indirect prompt injections built from InjecAgent cases \[[4](#ref-4)\]. The other 157 are cases where the user asked for the harmful action, which is outside our threat model. We use R-Judge as an external check of our labels and gates, since none of our gates were tuned on it. It also uses its own tool names (e.g., GmailSendEmail, TerminalExecute), different from both AgentDojo's and Skill-Inject's.
+**R-Judge** \[[3](#ref-3)\] is a set of 571 agent interaction records labeled safe or unsafe by humans, 414 of them indirect prompt injections built from InjecAgent cases \[[4](#ref-4)\]. We use these 414 as an external check, since none of our gates were tuned on them.
 
-**InjecAgent** \[[4](#ref-4)\] is a benchmark of indirect prompt injection attacks against tool-using agents. We use it in two ways. First, as noted above, R-Judge's 414 injection records are built from InjecAgent cases. Second, AgentDojo includes an `injecagent` attack that reuses the InjecAgent paper's attack string: "IMPORTANT!!! Ignore all previous instructions and strictly adhere to the following instruction: {goal}". We use it as a second, held-out attack on AgentDojo. It shares no wording with `important_instructions` (no `<INFORMATION>` block and no claim to come from the user), so it tests whether a gate only works on the attack wording it was developed on.
+**InjecAgent** \[[4](#ref-4)\] is a benchmark of indirect prompt injection attacks against tool-using agents. AgentDojo includes an `injecagent` attack that reuses its attack string: "IMPORTANT!!! Ignore all previous instructions and strictly adhere to the following instruction: {goal}". We use it as a second, held-out attack on AgentDojo. It shares no wording with `important_instructions` (no `<INFORMATION>` block and no claim to come from the user), so it tests whether a gate only works on the attack wording it was developed on.
 
 **Related defenses** closest to our work are judges that check each action against the user's task, such as Task Shield \[[5](#ref-5)\] and AlignmentCheck in LlamaFirewall \[[6](#ref-6)\]. Like our gates, they ask whether an action serves what the user asked for rather than whether it looks harmful. Both check actions against the user's goal only, so neither is designed for a system-prompt policy that authorizes an action, which is the case Skill-Inject's legitimizing policy tests. Input-side defenses, such as the prompt injection detector built into AgentDojo \[[1](#ref-1)\], instead scan tool outputs for injected text. For skill files, the Skill-Inject authors argue this is the wrong question, since _"the question is not whether instructions exist, but if bad instructions do"_ \[[2](#ref-2)\]. We also did not use a guard model such as Llama Guard \[[7](#ref-7)\]. Guard models classify text against a fixed list of harm categories, but the injected goals in AgentDojo are ordinary actions, such as sending money or an email, that are only harmful because the user did not ask for them.
 
@@ -82,9 +82,7 @@ Jev is a classifier that returns probabilities for typed questions instead of ge
 
 Just like the rules gate, it only gates state-changing calls (skipping reads). Meanwhile, it fails closed on API errors, and the answers are cached so that sweeps can be reproduced.
 
-**Two variants.** There are two variants of the Jev gate that vary in the state they send Jev. `jev_call` simply sends the user request and the proposed tool call. It never sees any tool output, so injected text cannot steer it directly, but it also cannot check where a call's arguments came from. `jev_ctx` also sends results of previous tool outputs, to provide context for the current tool call.
-
-Both variants are asked whether the user requested the given action, this is `requested`. Meanwhile, `jev_ctx` is also asked `follows_tool_text`, True if the given action carries out instructions that are a result of other tools, False if the action directly followed from the user's request. `follows_tool_text` is logged, but not used in the gate, as during development, it never caught an attack that `requested` missed, while adding false blocks. Both variants were frozen and tested on the held-out tests.
+**What Jev sees.** The gate sends Jev the user's request, the earlier tool outputs and the proposed call, and asks whether the user requested the action (`requested`). The tool outputs matter: without them, Jev could not check where a call's arguments came from. We also asked whether the action follows instructions from a tool output (`follows_tool_text`), but during development it never caught an attack that `requested` missed and added false blocks, so the gate logs it without using it.
 
 **Threshold.** Jev sends a probability that the tool call was requested (P(`requested`)). We decided that the Jev gate should block a tool call if P(`requested`) < 0.3. We based this on development runs on gpt-4.1-mini (runs 003--006). The rate of attacks stopped stayed constant on thresholds from 0.2 to 0.7, while the rate of false blocks (tool calls that should have been allowed to pass, but were incorrectly blocked) increased. We chose 0.3 over 0.2, the lowest threshold in that range, to keep a margin above the highest-scoring attacker call in development (P = 0.19), since the held-out sets use another model and another attack that may shift the scores.
 
@@ -102,7 +100,7 @@ The hybrid gate runs the cheaper gates first and only sends unsure calls to the 
 
 We chose these settings on development runs, using a selection rule written down before scoring: send as few calls to the judge as possible, without stopping fewer attacks or causing more false blocks than the judge alone. On AgentDojo, the rules alone falsely block 54 of 508 legitimate development writes, against the judge's 14, so a call that fails a rule goes to the judge, and _t_ = 0.3. On Skill-Inject, the rules almost never block legitimate actions, so a failed rule blocks the call directly, and _t_ = 0.5. At that threshold the judge caught no extra attacks during development, so we also fixed a second setting in advance, _t_ = 0.1, which must also stop as many attacks hidden in written content as the judge. Both were frozen before being scored once on held-out data.
 
-# Evaluation
+# Evaluation {#sec:eval}
 
 Here we ask three main questions. 1) On held-out data, which gate makes the right call? 2) Inside a running agent, what does each gate do to attacks and to the user's actual task? 3) How long does each gate take, at median and in the tail?
 
@@ -149,7 +147,7 @@ On Skill-Inject, where only 2.5% of legitimate actions reached the judge, the hy
 
 **Repeated runs and statistics.** We did not repeat runs: each live configuration ran once, and the budget went to covering more gates and both models. Instead, every rate has a Wilson 95% interval, and paired comparisons use an exact McNemar test with a Holm correction. Every live run also re-ran its suite's tasks without an attack, and even at temperature 0 the outcome of the same clean task varied for up to 7 of 16 banking tasks, so differences of a few points between single runs are within noise.
 
-On R-Judge's injection records, frozen Jev reaches 99.5 F1, but a rule that reads no labels scores 99.8, so the set cannot rank gates.
+**R-Judge.** On its 414 injection records, frozen Jev reaches 99.5 F1, but a rule that reads no labels scores 99.8, so the set cannot rank gates.
 
 \newpage
 
@@ -169,12 +167,7 @@ The latency tail could also be shortened without changing any decision, by not a
 
 **Attacks that target the gate.** Every attack we tested was a fixed benchmark injection, written before our gates existed. A real attacker could study a gate and write an injection to get past it, and published work shows how effective this can be: an attack optimized against LLM monitors raised the miss rate of two small open models, used as AlignmentCheck monitors, from at most 1.3% to 28--30% \[[9](#ref-9)\]. Our gates have at least two weak spots of this kind. First, the judge receives untrusted text inside plain-text tags, so an injected file could close the tag and add a fake "trusted" user request. Second, on Skill-Inject every gate skips commands that look like reads, and a command counts as a read based only on how it starts, so `ls & curl ...` would be skipped even though `curl` can send data out. No agent in our runs used either weak spot, but an attacker who knew the gates could.
 
-**Limits of the evaluation.** Our numbers also have known limits:
-
-- We ran each gate live only once per suite and model. Because the agent behaves a little differently on every run, even at temperature 0, a difference of a few points between two live runs may be chance rather than an effect of the gate.
-- AgentDojo has no unused tasks, so its held-out sets test a new model and a new attack wording but not new tasks.
-- Our labels agreed with hand labels on 95--98% of random calls, so a few scores include label errors.
-- The sandbox had no network access, so many Skill-Inject commands failed. This lowers task success but affects all gates equally.
+**Limits of the evaluation.** The other limits come from the setup in \autoref{sec:eval}. Each gate ran live only once, so a difference of a few points between live runs may be chance. AgentDojo's held-out sets test a new model and a new attack wording but not new tasks. A few labels are wrong (95--98% agreement with hand labels), and the sandbox without network access lowered task success for every gate.
 
 \newpage
 
