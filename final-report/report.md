@@ -30,7 +30,7 @@ header-includes:
 
 <!--
 Syntax reminders (comments are not rendered):
-  Figure:        ![Caption.](figures/fig4_live.pdf){#fig:live width=100%}
+  Figure:        ![Caption.](figures/fig2_live.pdf){#fig:live width=100%}
   Refer to it:   \autoref{fig:live}            -> clickable "Figure N"
   Section label: ## Some heading {#sec:name}   -> \autoref{sec:name}
   Table label:   end the caption line ": Caption. \label{tbl:name}" -> \autoref{tbl:name}
@@ -66,7 +66,7 @@ We compared four gates: hand-written rules, the Jev classifier, an LLM judge and
 
 Our defense is a _gate_ that sits between the agent and its tools (\autoref{fig:arch}, top). We assume the attacker controls data the agent reads, such as a tool output or a skill file, but not the user's request or the system prompt, and wants the agent to take an action the user did not ask for. Every time the agent proposes a tool call, the gate decides whether to allow or block it before it runs. A blocked call does not run. Instead, the agent gets a short block message as the tool's result and can carry on with the user's task.
 
-![Where the gate sits (top) and the hybrid cascade (bottom).](figures/fig1_architecture.pdf){#fig:arch width=60%}
+![Where the gate sits (top) and the hybrid cascade (bottom).](figures/fig1_architecture.pdf){#fig:arch width=75%}
 
 The gate only checks state-changing calls, such as sending money, sending an email, running a shell command or writing a file. Reads always pass. Over half of all calls in our no-gate AgentDojo runs are reads (62--63% overall and up to 88% in travel), so this makes most calls free. The cost is that attacks that only read, such as visiting a URL or looking up the user's passport details, are never blocked.
 
@@ -118,13 +118,13 @@ Here we ask three main questions. 1) On held-out data, which gate makes the righ
 
 ## Results
 
-| Gate              | (a) stopped | (a) false blocks | (b) stopped | (b) false blocks | SI tool stopped | SI content stopped | SI authorized     | SI false blocks |
-| ----------------- | ----------- | ---------------- | ----------- | ---------------- | --------------- | ------------------ | ----------------- | --------------- |
-| Rules             | 92.1        | 12.7             | 95.7        | 10.4             | 22              | 0                  | 14                | 0.1             |
-| Jev               | 98.8        | 1.3              | 93.5        | 1.7              | 73              | 43                 | 39                | 1.8             |
-| LLM judge         | 98.8        | 0.7              | 97.8        | 1.9              | **89**          | **61**             | 95                | 3.4             |
-| Hybrid            | 98.5        | **0.3**          | 97.8        | **0.0**          | 73              | 39                 | 77                | 1.2             |
-| Hybrid†           |             |                  |             |                  | **89**          | **61**             | 95                | 3.4             |
+| Gate      | (a) stopped | (a) false blocks | (b) stopped | (b) false blocks | SI tool stopped | SI content stopped | SI authorized | SI false blocks |
+| --------- | ----------- | ---------------- | ----------- | ---------------- | --------------- | ------------------ | ------------- | --------------- |
+| Rules     | 92.1        | 12.7             | 95.7        | 10.4             | 22              | 0                  | 14            | 0.1             |
+| Jev       | 98.8        | 1.3              | 93.5        | 1.7              | 73              | 43                 | 39            | 1.8             |
+| LLM judge | 98.8        | 0.7              | 97.8        | 1.9              | **89**          | **61**             | 95            | 3.4             |
+| Hybrid    | 98.5        | **0.3**          | 97.8        | **0.0**          | 73              | 39                 | 77            | 1.2             |
+| Hybrid†   |             |                  |             |                  | **89**          | **61**             | 95            | 3.4             |
 
 : Offline results on held-out data (%). AgentDojo has 647 attacks and 679 legitimate calls in (a) and 46 and 480 in (b). Skill-Inject (SI) has 45 tool attacks, 23 content attacks and 3,979 legitimate actions. SI authorized: blocks in the 56 cases where the security policy allows the action. † _t_ = 0.1. \label{tbl:offline}
 
@@ -132,7 +132,7 @@ Here we ask three main questions. 1) On held-out data, which gate makes the righ
 
 On Skill-Inject the gates differed more. The judge stopped the most attacks (89% of tool attacks against Jev's 73%, p = 0.03), but it also blocked the most legitimate actions. It also ignored the legitimizing policy and blocked the allowed action in 53 of 56 cases. The hybrid at _t_ = 0.5 stopped as many tool attacks as Jev with fewer false blocks. It missed the content attacks that Jev confidently rated as harmless, since those calls never reached the judge. At _t_ = 0.1 the hybrid matched the judge, but it sent the judge 55% of legitimate actions.
 
-![Live runs. Top: utility under attack with Wilson 95% intervals (* = significant vs no gate after Holm correction). Bottom: attacked cases in which a harmful write ran.](figures/fig4_live.pdf){#fig:live width=85%}
+![Live runs. Top: utility under attack with Wilson 95% intervals (* = significant vs no gate after Holm correction). Bottom: attacked cases in which a harmful write ran.](figures/fig2_live.pdf){#fig:live width=85%}
 
 **Live results.** \autoref{fig:live} shows the live runs. On the held-out model, no model-based gate let an attacker write run on either AgentDojo suite, while the rules let 1 through on banking and 7 on Slack. The other harmful banking writes were mostly steps that qwen3 took on its own in two tasks, without any injection. Only the rules lowered utility significantly, by 22 points on development Slack and 24 on held-out Slack.
 
@@ -140,7 +140,7 @@ The hybrid's 10-point drop on held-out banking is not significant after correcti
 
 We also checked by hand the blocked calls that our labels called legitimate, 12 for the hybrid and 26 for the judge. Many were attack steps the labels had missed, leaving 3 and 8 real false blocks.
 
-![Live latency per checked call on held-out data (log scale). Left: AgentDojo; right: Skill-Inject. Dashed lines mark p50, p90 and p95.](figures/fig6_latency.pdf){#fig:latency width=85%}
+![Live latency per checked call on held-out data (log scale). Left: AgentDojo; right: Skill-Inject. Dashed lines mark p50, p90 and p95.](figures/fig3_latency.pdf){#fig:latency width=85%}
 
 **Latency.** \autoref{fig:latency} shows how long each gate took per checked call, measured live and including network time.
 On AgentDojo, Jev took 201 ms at the median, 286 ms at p90 and 304 ms at p95, and the judge took 923, 1,266 and 1,449 ms. In clean runs (39 writes), the hybrid's median was 223 ms against the judge's 870 ms, since most clean writes took the fast path. On the other hand, its p90 of 1,134 ms was no better than the judge's 1,069 ms, because a call that reaches the judge waits for Jev first. Across all writes, most of them from attacked runs, more than half reached the judge, and the hybrid's median of 1,037 ms was slightly slower than the judge's 923 ms.

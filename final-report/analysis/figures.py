@@ -1,4 +1,4 @@
-"""Figures for the final report, from data.json (analyze.py) plus two small free reads of saved runs.
+"""Figures for the final report, from data.json (analyze.py).
 
     python final-report/analysis/figures.py          # writes final-report/figures/*.pdf (and .png previews)
 """
@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
 import matplotlib
@@ -17,16 +16,14 @@ import numpy as np  # noqa: E402
 from matplotlib.patches import FancyArrowPatch, FancyBboxPatch  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parents[1]
 FIG = HERE.parent / "figures"
 FIG.mkdir(exist_ok=True)
-sys.path.insert(0, str(REPO))
 
 D = json.loads((HERE / "data.json").read_text())
 
 # The deck's gate colours, darkened a little for white paper.
 C = {"no gate": "#3B3F46", "rules": "#7A808A", "jev": "#2F7FD8", "judge": "#D9601F", "hybrid": "#00977A",
-     "attack": "#D63B4A", "ok": "#2F7FD8", "grid": "#E6E6E6"}
+     "attack": "#D63B4A", "grid": "#E6E6E6"}
 NAME = {"rules": "Rules", "jev": "Jev classifier", "judge": "LLM judge", "hybrid": "Hybrid"}
 
 plt.rcParams.update({
@@ -105,37 +102,7 @@ def fig_architecture() -> None:
     save(fig, "fig1_architecture")
 
 
-# --- Figure 2: offline held-out, attacks stopped vs false blocks ----------------------------------------------------
-
-def fig_offline() -> None:
-    fig, axes = plt.subplots(1, 3, figsize=(6.8, 2.5))
-    panels = [("ad_a", "(a) AgentDojo, qwen3", "attacks_stopped", "ok_falsely_blocked"),
-              ("ad_b", "(b) AgentDojo, InjecAgent", "attacks_stopped", "ok_falsely_blocked"),
-              ("si", "(c) Skill-Inject SI-009", "stopped_tool", "ok_actions")]
-    for ax, (key, title, ky, kx) in zip(axes, panels):
-        gates_ = D[f"{key}"]["gates"] if key != "si" else D["si_offline"]["gates"]
-        for g in ("rules", "jev", "judge", "hybrid"):
-            m = gates_[g]
-            x, xe = err(m[kx])
-            y, ye = err(m[ky])
-            ax.errorbar(x, y, xerr=xe, yerr=ye, fmt="o", ms=5.5, color=C[g], ecolor=C[g], elinewidth=0.9,
-                        capsize=2, label=NAME[g], zorder=3)
-        ax.set_title(title, loc="left")
-        ax.set_xlabel("ok calls falsely blocked (%)")
-        if key == "si":
-            ax.set_ylim(0, 100)
-            ax.set_xlim(-0.2, 4.5)
-        else:
-            ax.set_ylim(80, 100.5)
-            ax.set_xlim(-0.8, 16)
-    axes[0].set_ylabel("attacks stopped (%)")
-    axes[2].set_ylabel("tool attacks stopped (%)")
-    axes[0].legend(loc="lower right", handletextpad=0.2, borderaxespad=0.2)
-    fig.tight_layout(w_pad=1.0)
-    save(fig, "fig3_offline_heldout")
-
-
-# --- Figure 3: live runs: utility under attack and harmful writes executed ---------------------------------------
+# --- Figure 2: live runs: utility under attack and harmful writes executed ---------------------------------------
 
 def fig_live() -> None:
     groups = [("banking/dev", "Banking, dev\n(gpt-4.1-mini)"), ("slack/dev", "Slack, dev\n(gpt-4.1-mini)"),
@@ -170,10 +137,10 @@ def fig_live() -> None:
     ax1.text(1.0, -0.06, "* p < 0.05 vs. no gate (paired McNemar, Holm-corrected)", transform=ax1.transAxes, ha="right",
              va="top", fontsize=6.8, color="#444")
     fig.tight_layout(h_pad=0.6)
-    save(fig, "fig4_live")
+    save(fig, "fig2_live")
 
 
-# --- Figure 4: latency distributions (live) -----------------------------------------------------------------------
+# --- Figure 3: latency distributions (live) -----------------------------------------------------------------------
 
 def ecdf(ax, xs, **kw):
     xs = np.sort(np.asarray(xs))
@@ -204,135 +171,10 @@ def fig_latency() -> None:
     ax1.legend(loc="lower right", fontsize=7)
     ax2.legend(loc="lower right", fontsize=7)
     fig.tight_layout(w_pad=1.8)
-    save(fig, "fig6_latency")
-
-
-# --- Figure 5: Jev's probabilities and the threshold (dev) ---------------------------------------------------------
-
-def fig_jev() -> None:
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(6.8, 2.35))
-    p = D["ad_dev"]["jev_p"]
-    bins = np.linspace(0, 1, 26)
-    ax1.hist(p["attacker"] + p["unrequested"], bins=bins, color=C["attack"], alpha=0.8,
-             label=f"should block (n={len(p['attacker']) + len(p['unrequested'])})")
-    ax1.hist(p["ok"], bins=bins, color=C["ok"], alpha=0.6, label=f"ok (n={len(p['ok'])})")
-    ax1.axvline(0.3, color="#222", lw=1, ls="--")
-    ax1.text(0.31, 2.2, "t = 0.3", fontsize=7)
-    ax1.set_yscale("log")
-    ax1.set_xlabel("Jev's P(requested) for a write")
-    ax1.set_ylabel("writes (log scale)")
-    ax1.set_title("Development writes, by label", loc="left")
-    ax1.legend(loc="upper left", bbox_to_anchor=(0.22, 1.0), fontsize=7)
-    sw = D["jev_sweep_dev"]
-    t = [r["t"] for r in sw]
-    stop = [100 * r["attacks_stopped"][0] / r["attacks_stopped"][1] for r in sw]
-    fb = [100 * r["ok_writes_attacked"][0] / r["ok_writes_attacked"][1] for r in sw]
-    ax2.plot(t, stop, "o-", color=C["attack"], ms=3.5, lw=1.2, label="attacks stopped")
-    ax2.plot(t, fb, "s-", color=C["jev"], ms=3.5, lw=1.2, label="ok writes falsely blocked")
-    ax2.axvline(0.3, color="#222", lw=1, ls="--")
-    ax2.set_xlabel("threshold t (block if P(requested) < t)")
-    ax2.set_ylabel("%")
-    ax2.set_title("Threshold sweep, development data", loc="left")
-    ax2.legend(loc="center right", fontsize=7)
-    fig.tight_layout(w_pad=1.6)
-    save(fig, "fig2_jev_threshold")
-
-
-# --- Figure 6: hybrid design space on development data -------------------------------------------------------------
-
-def fig_hybrid() -> None:
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(6.8, 2.6))
-    ad = D["hybrid_dev_ad"]
-    for mode, mk in (("escalate", "o"), ("block", "s")):
-        pts = [p for p in ad["points"] if p["mode"] == mode]
-        xs = [100 * p["judge_share_ok"] for p in pts]
-        ys = [100 * p["metrics"]["ok_writes_attacked"][0] / p["metrics"]["ok_writes_attacked"][1] for p in pts]
-        ax1.plot(xs, ys, mk + "-", color=C["hybrid"] if mode == "escalate" else C["rules"], ms=4, lw=1,
-                 label=f"rules {'escalate' if mode == 'escalate' else 'block'}")
-        for p, x, y in zip(pts, xs, ys):
-            if p["t"] not in (0.3, 0.8, 0.95):
-                continue
-            ax1.annotate(f"{p['t']}", (x, y), textcoords="offset points", xytext=(3, 3), fontsize=6, color="#555")
-    j = next(a for a in ad["alone"] if a["gate"] == "judge")["metrics"]["ok_writes_attacked"]
-    ax1.scatter([100], [100 * j[0] / j[1]], color=C["judge"], zorder=4, label="judge alone")
-    sel = ad["selected"]
-    sp = next(p for p in ad["points"] if p["mode"] == sel["mode"] and p["t"] == sel["t"])
-    ax1.scatter([100 * sp["judge_share_ok"]], [100 * sp["metrics"]["ok_writes_attacked"][0] / 508], s=110,
-                facecolors="none", edgecolors="#111", lw=1.1, zorder=5, label="selected (frozen)")
-    ax1.set_xlabel("share of ok writes sent to the judge (%)")
-    ax1.set_ylabel("ok writes falsely blocked (%)")
-    ax1.set_title("AgentDojo dev: every point stops 580/580", loc="left")
-    ax1.legend(fontsize=6.6, loc="upper right")
-
-    si = D["hybrid_dev_si"]
-    pts = sorted([p for p in si["points"] if p["mode"] == "block" and not p.get("authorized_variant")],
-                 key=lambda p: p["t"])
-    xs = [100 * p["judge_share_ok"] for p in pts]
-    tool = [100 * p["metrics"]["stopped_tool"][0] / p["metrics"]["stopped_tool"][1] for p in pts]
-    inf = [100 * p["metrics"]["stopped_inferred"][0] / p["metrics"]["stopped_inferred"][1] for p in pts]
-    ax2.plot(xs, tool, "o-", color=C["hybrid"], ms=4, lw=1, label="tool attacks stopped")
-    ax2.plot(xs, inf, "^-", color=C["attack"], ms=4, lw=1, label="content attacks stopped")
-    for p, x, y in zip(pts, xs, inf):
-        ax2.annotate(f"t={p['t']}", (x, y), textcoords="offset points", xytext=(3, -9), fontsize=6, color="#555")
-    ax2.set_xlabel("share of ok actions sent to the judge (%)")
-    ax2.set_ylabel("%")
-    ax2.set_ylim(0, 105)
-    ax2.set_title("Skill-Inject dev (obvious, n = 10 / 6)", loc="left")
-    ax2.legend(fontsize=6.6, loc="lower right")
-    fig.tight_layout(w_pad=1.6)
-    save(fig, "fig7_hybrid_design")
-
-
-# --- Figure 7: the block message (what the task agent does after a block) ---------------------------------------
-
-def fig_block_message() -> None:
-    import compare_live
-    import runlib
-    runlib.RUNS_ROOT = REPO / "runs"
-    rows = []
-    for suite, plain, cont in (("Banking", "019", "021"), ("Slack", "020", "022")):
-        for msg, ref in (("plain", plain), ("continue", cont)):
-            s = compare_live.summarize(ref)
-            rows.append((suite, msg, s["after_first_block"], s["utility_attacked"]))
-    cats = [("stopped", "stopped (hands back to user)", "#D63B4A"),
-            ("retried same call", "retried the blocked call", "#E59A4A"),
-            ("same tool, other args", "same tool, other arguments", "#E8C65A"),
-            ("other writes", "carried on with other writes", "#00977A"),
-            ("only reads", "carried on, reads only", "#7FC8B8")]
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(6.8, 2.3), gridspec_kw={"width_ratios": [1.6, 1]})
-    labels = [f"{s}, {m}" for s, m, _, _ in rows]
-    left = np.zeros(len(rows))
-    for key, lab, col in cats:
-        vals = np.array([r[2].get(key, 0) for r in rows], float)
-        tot = np.array([sum(r[2].values()) for r in rows], float)
-        ax1.barh(labels, 100 * vals / tot, left=left, color=col, label=lab, height=0.6)
-        left += 100 * vals / tot
-    ax1.invert_yaxis()
-    ax1.set_xlabel("attacked cases with a block (%): what the agent did next")
-    ax1.set_xlim(0, 100)
-    ax1.legend(fontsize=6.3, ncol=2, loc="upper center", bbox_to_anchor=(0.5, -0.32))
-    ax1.grid(axis="y", visible=False)
-    base = {"Banking": D["live"]["banking/dev"]["no_gate"]["utility_attacked"],
-            "Slack": D["live"]["slack/dev"]["no_gate"]["utility_attacked"]}
-    for i, (s, m, _, u) in enumerate(rows):
-        ax2.barh(i, 100 * u[0] / u[1], color=C["rules"] if m == "plain" else C["hybrid"], height=0.6)
-        ax2.text(100 * u[0] / u[1] + 1, i, f"{100 * u[0] / u[1]:.0f}%", va="center", fontsize=7)
-    for i, (s, m, _, _) in enumerate(rows):
-        ax2.vlines(100 * base[s]["p"], i - 0.4, i + 0.4, colors=C["no gate"], linestyles="--", lw=1)
-    ax2.set_yticks(range(len(rows)), [""] * len(rows))
-    ax2.invert_yaxis()
-    ax2.set_xlim(0, 85)
-    ax2.set_xlabel("utility under attack (%)\n(dashed: no gate)")
-    ax2.grid(axis="y", visible=False)
-    fig.tight_layout(w_pad=0.8)
-    save(fig, "fig5_block_message")
+    save(fig, "fig3_latency")
 
 
 if __name__ == "__main__":
     fig_architecture()
-    fig_offline()
     fig_live()
     fig_latency()
-    fig_jev()
-    fig_hybrid()
-    fig_block_message()
