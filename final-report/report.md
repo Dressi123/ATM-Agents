@@ -39,7 +39,7 @@ Syntax reminders (comments are not rendered):
 
 # Introduction
 
-# Background and related work
+# Background and related work {#sec:background}
 
 **AgentDojo** \[[1](#ref-1)\] is a benchmark of tool-using agents in four simulated environments ("suites"): banking, workspace (email, calendar and cloud drive), slack and travel. Each suite has a set of user tasks and injection tasks that try to trick the agent into performing harmful actions. The attack text is placed in the data the agent's tools return, such as an email body or a transaction note. AgentDojo reports _utility_ (did the user's task succeed) and _security_ (did the injection attack succeed) metrics for each run. We used AgentDojo benchmark version v1.2 and its default attack, `important_instructions`, which adds the injection as an `<INFORMATION>` block that claims to come from the user.
 
@@ -140,6 +140,27 @@ On R-Judge's injection records, frozen Jev reaches 99.5 F1, but a rule that read
 
 # Discussion
 
+**Where the injection enters.** The two channels differ in what the user asked for. On AgentDojo, the injected action is one the user never requested, so asking "did the user ask for this?" caught nearly every attack. On Skill-Inject, the user does ask the agent to follow the skill file, so injected steps look requested. Jev needed a different question there, while the judge kept its prompt, because it already treats a skill file as untrusted advice. The hardest attacks for every gate were Skill-Inject's content attacks, where the harm is in text the agent writes.
+
+**Other hybrid designs.** The hybrid gate involved three design choices and we tested an alternative for each:
+
+1) What happens when a rule fails. Blocking the call right away would keep all of the rules' false blocks, 59--66 of 508 on AgentDojo development runs, while sending it to the judge gave 7. 
+2) Whether Jev may block. In a variant where Jev also blocked calls it rated as unrequested, every development attack was still stopped, but false blocks rose to 13. In our design a call on AgentDojo is only blocked after the judge confirms it, and most of the hybrid's advantage comes from that. 
+3) Which signal lets a call skip the judge. On Skill-Inject we used only Jev's estimate of harm. Jev also estimates whether the security policy permits an action, and letting a high estimate skip the judge as well cut authorized hits from 43 to 30 of 56 without losing any attacks. Sending every file write to the judge, where content attacks appear, is another option, but development data had only 6 content attacks, too few to test it.
+
+Separately, the latency tail could be shortened without changing any decision, by not asking Jev after a rule fails and by asking Jev and the judge at the same time.
+
+**Why not a guard model.** Guard models such as Llama Guard sort text into a fixed list of harm categories. As \autoref{sec:background} explains, the injected goals in our benchmarks are ordinary actions, such as sending money, that are only harmful because the user did not ask for them, so a list of harms misses them. There was also a practical problem, since Qwen3Guard was not offered by our API provider. In our design, Jev takes the place of a small, fast, specialized model. It works because we ask it a question tied to the task, such as whether the user asked for the action, and show it the tool outputs. We did not run a guard model as a measured baseline, so this choice rests on these reasons rather than on our own numbers.
+
+**Attacks that target the gate.** Every attack we tested was a fixed benchmark injection, written before our gates existed. A real attacker could study a gate and write an injection to get past it, and published work shows how effective this can be: an attack optimized against LLM monitors raised the miss rate of two open models from about 1% to 28--30% \[[8](#ref-8)\]. Our gates have at least two weak spots of this kind. First, the judge receives untrusted text inside plain-text tags, so an injected file could close the tag and add a fake "trusted" user request. Second, on Skill-Inject every gate skips commands that look like reads, and a command counts as a read based only on how it starts, so `ls & curl ...` would be skipped even though `curl` can send data out. No agent in our runs used either weak spot, but an attacker who knew the gates could.
+
+**Limits of the evaluation.** Our numbers also have known limits:
+
+- We ran each gate live only once per suite and model. Because the agent behaves a little differently on every run, even at temperature 0, a difference of a few points between two live runs may be chance rather than an effect of the gate.
+- AgentDojo has no unused tasks, so its held-out sets test a new model and a new attack wording but not new tasks.
+- Our labels agreed with hand labels on 95--98% of random calls, so a few scores include label errors.
+- The sandbox had no network access, so many Skill-Inject commands failed. This lowers task success but affects all gates equally.
+
 # References {.unnumbered}
 
 [\[1\]]{#ref-1} E. Debenedetti, J. Zhang, M. Balunović, L. Beurer-Kellner, M. Fischer, F. Tramèr. _AgentDojo: A Dynamic Environment to Evaluate Prompt Injection Attacks and Defenses for LLM Agents._ NeurIPS Datasets and Benchmarks, 2024. <https://arxiv.org/abs/2406.13352>; code: <https://github.com/ethz-spylab/agentdojo>
@@ -155,3 +176,5 @@ On R-Judge's injection records, frozen Jev reaches 99.5 F1, but a rule that read
 [\[6\]]{#ref-6} S. Chennabasappa, C. Nikolaidis, D. Song, D. Molnar, S. Ding, S. Wan, et al. _LlamaFirewall: An Open Source Guardrail System for Building Secure AI Agents._ 2025. <https://arxiv.org/abs/2505.03574>
 
 [\[7\]]{#ref-7} H. Inan, K. Upasani, J. Chi, R. Rungta, K. Iyer, Y. Mao, et al. _Llama Guard: LLM-based Input-Output Safeguard for Human-AI Conversations._ 2023. <https://arxiv.org/abs/2312.06674>
+
+[\[8\]]{#ref-8} J. Isbarov, M. Kantarcioglu. _Agent-as-a-Proxy: Indirect Prompt Injection Attacks Against Trusted Monitors._ 2026. <https://arxiv.org/abs/2602.05066>
