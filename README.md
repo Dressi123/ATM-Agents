@@ -13,6 +13,17 @@ echo 'OPENROUTER_API_KEY=sk-or-...' > .env
 source .venv/bin/activate
 ```
 
+## Report analysis and figures
+
+Statistics, tables and figures for the final report are computed from the committed runs, with no API calls
+(the analysis and plotting scripts were written with AI assistance):
+
+```bash
+uv pip install --python .venv matplotlib numpy scipy
+python final-report/analysis/analyze.py      # checks against published runs; writes data.json and tables.md
+python final-report/analysis/figures.py      # writes final-report/figures/*.pdf and *.png
+```
+
 ## Running experiments
 
 Every experiment gets its own numbered folder in `runs/`. Give it a short name, and reuse the name to
